@@ -1,0 +1,522 @@
+"""Verified NTFS migration for closed, ordinary per-user data folders."""
+
+import _winapi
+import csv
+import ctypes
+import hashlib
+import json
+import msvcrt
+import os
+import shutil
+import stat
+import subprocess
+import time
+import uuid
+from ctypes import wintypes as wt
+from pathlib import Path
+
+from audit import BLOCK, fixed, plain
+from cleanup import TTL, running
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def volume(path):
+    require(fixed(path), "Use a fixed local volume")
+    buf = ctypes.create_unicode_buffer(64)
+    ok = ctypes.windll.kernel32.GetVolumeInformationW(
+        path.anchor, None, 0, None, None, None, buf, len(buf)
+    )
+    require(ok and buf.value == "NTFS", "NTFS required")
+
+
+def validate_name(path):
+    require(fixed(path) and path != Path(path.anchor), "Absolute local paths required")
+    for part in path.parts[1:]:
+        require(
+            not part.endswith((" ", "."))
+            and not any(c in part for c in ':*?"<>|')
+            and not Path(part).is_reserved(),
+            "Ambiguous Windows path",
+        )
+
+
+def private_directory(path):
+    """Create with a protected ACL before writing any data."""
+    system = ctypes.create_unicode_buffer(32768)
+    require(ctypes.windll.kernel32.GetSystemDirectoryW(system, len(system)), "System directory")
+    owner = subprocess.check_output(
+        [str(Path(system.value) / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    sid = next(csv.reader(owner.decode("mbcs", "replace").splitlines()))[1]
+    require(sid.startswith("S-1-") and sid[2:].replace("-", "").isdigit(), "Missing owner SID")
+    acl = "D:P" + "".join(f"(A;OICI;FA;;;{s})" for s in (sid, "SY", "BA"))
+
+    class Security(ctypes.Structure):
+        _fields_ = [("size", wt.DWORD), ("sd", wt.LPVOID), ("inherit", wt.BOOL)]
+
+    desc = wt.LPVOID()
+    require(
+        ctypes.windll.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            acl, 1, ctypes.byref(desc), None
+        ),
+        "Cannot protect folder",
+    )
+    try:
+        security = Security(ctypes.sizeof(Security), desc, False)
+        if not ctypes.windll.kernel32.CreateDirectoryW(str(path), ctypes.byref(security)):
+            raise ctypes.WinError()
+    finally:
+        ctypes.windll.kernel32.LocalFree(desc)
+
+
+def streams(path):
+    """Include alternate streams such as Zone.Identifier in verification."""
+
+    class Data(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_longlong), ("name", ctypes.c_wchar * 296)]
+
+    data = Data()
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    first = k.FindFirstStreamW
+    first.restype = wt.HANDLE
+    handle = first(str(path), 0, ctypes.byref(data), 0)
+    if handle == wt.HANDLE(-1).value:
+        if ctypes.get_last_error() == 38:
+            return []
+        raise ctypes.WinError(ctypes.get_last_error())
+    names = []
+    try:
+        while True:
+            if data.name != "::$DATA":
+                names.append(data.name)
+            if not k.FindNextStreamW(wt.HANDLE(handle), ctypes.byref(data)):
+                if ctypes.get_last_error() != 38:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                return sorted(names)
+    finally:
+        k.FindClose(wt.HANDLE(handle))
+
+
+def remove_verified(path, expected):
+    """Prevent concurrent writes to the main stream while verifying and deleting."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = k.CreateFileW
+    create.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE]
+    create.restype = wt.HANDLE
+    handle = create(str(path), 0x80010000, 0, None, 3, 0x00200000, None)
+    if handle == wt.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except Exception:
+        k.CloseHandle(wt.HANDLE(handle))
+        raise
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(fd)
+        require(
+            stat.S_ISREG(info.st_mode)
+            and info.st_nlink == 1
+            and info.st_size == expected[0]
+            and info.st_mtime_ns == expected[1],
+            "Original changed or linked",
+        )
+        h = hashlib.sha256()
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+        hashes = {"": h.hexdigest()}
+        for stream in streams(path):
+            stream_handle = create(str(path) + stream, 0x80000000, 5, None, 3, 0x00200000, None)
+            if stream_handle == wt.HANDLE(-1).value:
+                raise ctypes.WinError(ctypes.get_last_error())
+            with os.fdopen(
+                msvcrt.open_osfhandle(stream_handle, os.O_RDONLY | os.O_BINARY), "rb"
+            ) as ads:
+                sha = hashlib.sha256()
+                for block in iter(lambda: ads.read(1024 * 1024), b""):
+                    sha.update(block)
+                hashes[stream] = sha.hexdigest()
+        require(hashes == expected[2] and plain(path), "Original no longer matches backup")
+        delete = wt.BOOL(True)
+        if not k.SetFileInformationByHandle(
+            wt.HANDLE(handle), 4, ctypes.byref(delete), ctypes.sizeof(delete)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def manifest(root):
+    require(plain(root) and root.is_dir(), "Not a plain local directory")
+    pending = [root]
+    files = {}
+    while pending:
+        current = pending.pop()
+        require(
+            plain(current)
+            and not current.lstat().st_file_attributes & 0x4000
+            and not streams(current),
+            "Directory link or named stream",
+        )
+        for p in current.iterdir():
+            validate_name(p)
+            s = p.lstat()
+            require(not s.st_file_attributes & (BLOCK | 0x4000), "Link, offline or encrypted item")
+            rel = str(p.relative_to(root))
+            if stat.S_ISDIR(s.st_mode):
+                files[rel] = None
+                pending.append(p)
+            else:
+                require(stat.S_ISREG(s.st_mode) and s.st_nlink == 1, "Hard link or special file")
+                hashes = {stream: digest(str(p) + stream) for stream in [""] + streams(p)}
+                end = p.lstat()
+                require(
+                    (s.st_ino, s.st_size, s.st_mtime_ns)
+                    == (end.st_ino, end.st_size, end.st_mtime_ns),
+                    "File changed during scan",
+                )
+                files[rel] = [s.st_size, s.st_mtime_ns, hashes]
+    return files
+
+
+def signature(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def copy_tree(src, dst, files):
+    private_directory(dst)
+    for rel, info in files.items():
+        source, target = src / rel, dst / rel
+        require(plain(source), "Source changed")
+        if info is None:
+            target.mkdir()
+        elif not ctypes.windll.kernel32.CopyFileW(str(source), str(target), True):
+            raise ctypes.WinError()
+    require(manifest(dst) == files, "Copy failed verification. Source retained.")
+
+
+def present(path):
+    try:
+        path.lstat()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def file_id(path):
+    s = path.lstat()
+    return [
+        s.st_dev,
+        s.st_ino,
+        s.st_ctime_ns if not hasattr(s, "st_birthtime_ns") else s.st_birthtime_ns,
+    ]
+
+
+def check_link(link, dest):
+    require(
+        link.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+        and os.path.samefile(link, dest),
+        "Unexpected junction",
+    )
+
+
+def swap(source, staged, saved):
+    require(not present(saved), "Previous directory or staging path exists")
+    source.rename(saved)
+    try:
+        staged.rename(source)
+    except Exception:
+        if not present(source):
+            saved.rename(source)
+        raise
+
+
+class Migration:
+    def __init__(self, src, dst):
+        self.src, self.dst = Path(src), Path(dst)
+        for p in (self.src, self.dst):
+            validate_name(p)
+            volume(p)
+            require(plain(p.parent) and p.parent.is_dir(), "Parent must exist without links")
+        home = Path.home()
+        require(home in self.src.parents, "Source must be inside the current user profile")
+        for p in (self.src, self.dst):
+            require(
+                not p.is_relative_to(Path(os.environ["SystemRoot"]))
+                and not any(
+                    p.is_relative_to(Path(os.environ[k]))
+                    for k in ("ProgramData", "ProgramFiles", "ProgramFiles(x86)")
+                    if os.getenv(k)
+                ),
+                "Protected system path",
+            )
+            for value in (
+                home,
+                home / "Documents",
+                home / "Desktop",
+                home / "AppData",
+                Path(os.environ["LOCALAPPDATA"]),
+                Path(os.environ["APPDATA"]),
+                Path(os.environ["TEMP"]),
+                home / ".codex",
+                Path.cwd(),
+                Path(__file__).resolve(),
+            ):
+                require(not value.is_relative_to(p), "Protected location")
+        require(
+            not self.src.is_relative_to(self.dst) and not self.dst.is_relative_to(self.src),
+            "Overlapping paths",
+        )
+        for protected in (
+            home / ".codex",
+            home / ".ssh",
+            home / ".gnupg",
+            home / ".aws",
+            home / ".azure",
+            home / ".kube",
+            home / "OneDrive",
+            Path(os.environ["LOCALAPPDATA"]) / "Packages",
+            Path(os.environ["LOCALAPPDATA"]) / "Docker",
+            Path(os.environ["LOCALAPPDATA"]) / "wsl",
+            Path(os.environ["APPDATA"]) / "Microsoft",
+        ):
+            require(
+                not any(p.is_relative_to(protected) for p in (self.src, self.dst)),
+                "Use application-specific migration for protected data",
+            )
+        self.old = self.src.with_name(self.src.name + ".wsc-original")
+        self.pending = self.src.with_name(self.src.name + ".wsc-pending")
+        self.state = self.dst.with_name(self.dst.name + ".wsc-state")
+        self.backup = self.state / "backup"
+        self.record = self.state / "receipt.json"
+        require(
+            not self.src.is_relative_to(self.state)
+            and not self.dst.is_relative_to(self.old)
+            and not self.dst.is_relative_to(self.pending),
+            "Reserved staging path",
+        )
+        self.processes = {
+            "tencent files": ["QQ.exe"],
+            "wxwork": ["WXWork.exe", "WXWorkWeb.exe"],
+            "xwechat_files": ["Weixin.exe"],
+            "wechat files": ["WeChat.exe"],
+        }
+
+    def idle(self):
+        for name in self.processes.get(self.src.name.casefold(), []):
+            require(not running(name), "Close " + name)
+
+    def report(self, action, files, at, binding):
+        total = sum(v[0] for v in files.values() if v is not None)
+        payload = [action, at, str(self.src), str(self.dst), files, binding]
+        return dict(
+            action=action,
+            source=str(self.src),
+            destination=str(self.dst),
+            original=str(self.old),
+            backup=str(self.backup),
+            files=sum(v is not None for v in files.values()),
+            bytes=total,
+            same_drive=self.src.drive.lower() == self.dst.drive.lower(),
+            token=f"{at}." + signature(payload),
+            expires=at + TTL,
+        )
+
+    def load(self):
+        require(plain(self.record) and self.record.stat().st_size < 8192, "Invalid receipt")
+        data = json.loads(self.record.read_text(encoding="utf-8"))
+        require(
+            data["paths"] == [str(self.src), str(self.dst)]
+            and plain(self.dst)
+            and file_id(self.dst) == data["dest_id"]
+            and plain(self.backup)
+            and file_id(self.backup) == data["backup_id"],
+            "Unexpected destination or backup",
+        )
+        return data
+
+    def move(self, files):
+        private_directory(self.state)
+        copy_tree(self.src, self.backup, files)
+        copy_tree(self.src, self.dst, files)
+        data = dict(
+            paths=[str(self.src), str(self.dst)],
+            source_id=file_id(self.src),
+            dest_id=file_id(self.dst),
+            backup_id=file_id(self.backup),
+            hash=signature(files),
+        )
+        with self.record.open("x", encoding="utf-8") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        self.idle()
+        require(manifest(self.src) == files, "Source changed. Copies retained, no switch.")
+        _winapi.CreateJunction(str(self.dst), str(self.pending))
+        check_link(self.pending, self.dst)
+        self.idle()
+        swap(self.src, self.pending, self.old)
+        check_link(self.src, self.dst)
+        require(
+            manifest(self.old) == files,
+            "Source changed during switch. Keep both copies and reconcile before release.",
+        )
+        probe = self.src / (".wsc-" + uuid.uuid4().hex)
+        with probe.open("xb") as f:
+            f.write(b"ok")
+        try:
+            require((self.dst / probe.name).read_bytes() == b"ok", "Write test failed")
+        finally:
+            probe.unlink()
+
+    def release(self, files):
+        # Only files in the verified, immutable snapshot are eligible. Never use rmtree.
+        for rel in sorted(files, key=lambda r: -len(Path(r).parts)):
+            p = self.old / rel
+            require(plain(p), "Unexpected link in original")
+            if files[rel] is None:
+                p.rmdir()
+            else:
+                require(
+                    p.lstat().st_nlink == 1 and not p.lstat().st_file_attributes & 1,
+                    "Read-only or linked original retained",
+                )
+                remove_verified(p, files[rel])
+        self.old.rmdir()
+
+    def rollback(self, files, intact):
+        staged = self.old
+        if not intact:
+            staged = self.src.with_name(self.src.name + ".wsc-restored")
+            require(not present(staged), "Restore staging path occupied")
+            require(
+                shutil.disk_usage(self.src.parent).free
+                > sum(v[0] for v in files.values() if v) + 64 * 1024**2,
+                "Insufficient restore space",
+            )
+            copy_tree(self.dst, staged, files)
+        self.idle()
+        check_link(self.src, self.dst)
+        require(manifest(self.dst) == files, "Live data changed. Nothing switched.")
+        swap(self.src, staged, self.pending)
+        check_link(self.pending, self.dst)
+        self.pending.rmdir()  # The verified junction only. Destination always retained.
+
+    def run(self, action, token=None):
+        at = int(token.split(".", 1)[0]) if token else int(time.time())
+        require(0 <= time.time() - at <= TTL, "Preview expired")
+        self.idle()
+        intact = False
+        binding = []
+        if action == "move":
+            require(
+                not any(present(p) for p in (self.old, self.pending, self.dst, self.state)),
+                "Existing target, backup or staging path. No overwrite.",
+            )
+            files = manifest(self.src)
+            binding = file_id(self.src)
+        else:
+            require(action in ("release", "rollback", "recover"), "Unknown action")
+            data = self.load()
+            binding = [data]
+            if action == "recover":
+                require(
+                    not present(self.src)
+                    and plain(self.old)
+                    and file_id(self.old) == data["source_id"],
+                    "Recovery preconditions failed",
+                )
+                files = manifest(self.old)
+                require(signature(files) == data["hash"], "Original changed")
+                require(
+                    manifest(self.dst) == files and manifest(self.backup) == files,
+                    "Active or backup data diverged. Review manually.",
+                )
+                if present(self.pending):
+                    check_link(self.pending, self.dst)
+            else:
+                check_link(self.src, self.dst)
+                require(not present(self.pending), "Staging path occupied")
+                backup = manifest(self.backup)
+                require(signature(backup) == data["hash"], "Backup changed")
+                files = manifest(self.dst)
+                if present(self.old):
+                    require(
+                        plain(self.old) and file_id(self.old) == data["source_id"],
+                        "Unexpected original",
+                    )
+                    original = manifest(self.old)
+                    intact = original == files
+                    binding.append(signature(original))
+                    if action == "release":
+                        require(
+                            all(r in backup and backup[r] == v for r, v in original.items()),
+                            "Original changed. Retain for reconciliation.",
+                        )
+                        binding.append(signature(files))
+                        files = original
+                        require(
+                            all(
+                                not (self.old / r).lstat().st_file_attributes & 1
+                                for r in original
+                                if original[r]
+                            ),
+                            "Read-only originals retained",
+                        )
+                elif action == "release":
+                    raise ValueError("No original to release")
+        if not token:
+            at = int(time.time())
+        plan = self.report(action, files, at, binding)
+        if action == "move":
+            plan["required_free"] = 2 * plan["bytes"] + 8192 * len(files) + 64 * 1024**2
+            require(
+                shutil.disk_usage(self.dst.parent).free >= plan["required_free"],
+                "Insufficient space for destination and backup",
+            )
+        if action == "release":
+            plan["partial_original"] = len(original) != len(backup)
+        if action == "rollback":
+            plan["reuse_original"] = intact
+            plan["required_free"] = (
+                0 if intact else plan["bytes"] + 4096 * len(files) + 64 * 1024**2
+            )
+            require(
+                shutil.disk_usage(self.src.parent).free >= plan["required_free"],
+                "Insufficient restore space",
+            )
+        if not token:
+            return plan
+        require(time.time() - at <= TTL, "Preview expired during verification")
+        require(plan.pop("token") == token, "Preview changed. No changes.")
+        plan["free_before"] = shutil.disk_usage(self.src.parent).free
+        self.idle()
+        if action == "move":
+            self.move(files)
+        elif action == "release":
+            self.release(original)
+        elif action == "rollback":
+            self.rollback(files, intact)
+        else:
+            self.old.rename(self.src)
+            if present(self.pending):
+                check_link(self.pending, self.dst)
+                self.pending.rmdir()
+        plan["free_after"] = shutil.disk_usage(self.src.parent).free
+        plan.pop("expires")
+        return dict(
+            plan,
+            status="completed",
+            original_retained=present(self.old),
+            backup_retained=present(self.backup),
+        )

@@ -1,32 +1,80 @@
 # Windows C 盘空间助手
 
-一个面向 Windows 10 / 11 的 Codex Skill。先查看哪些目录占用了系统盘，再决定清理临时文件还是迁移长期增长的数据。
+一个面向 Windows 10 / 11 的 Codex Skill。先找出空间用在哪里，再选择清理旧文件或迁移长期增长的数据。默认只读，无需管理员权限。脚本只依赖 CPython 3.10+ 标准库。
 
-## 安装
+## 安装与调用
 
-在 GitHub 选择 **Code → Download ZIP** 并解压。把包含 `SKILL.md` 的文件夹命名为 `windows-space-cleanup`，放入 `%USERPROFILE%\.codex\skills\`。如果已设置 `CODEX_HOME`，改用其下的 `skills` 目录。重新打开 Codex。
-
-脚本需要 Python 3.10 或更高版本，仅使用标准库。可以使用 Codex 自带的 Python。
-
-## 调用示例
+从 GitHub 的 **Code → Download ZIP** 下载并解压。把包含 `SKILL.md` 的文件夹改名为 `windows-space-cleanup`，放到 `%USERPROFILE%\.codex\skills\`。如果设置了 `CODEX_HOME`，请放到其 `skills` 子目录。重新打开 Codex 后可使用以下提示。
 
 ```text
-$windows-space-cleanup 帮我查看 C 盘空间，先不要改动任何文件。
-$windows-space-cleanup 检查 QQ、微信、企业微信和下载目录是否已迁到其他盘。
-$windows-space-cleanup 预览超过 30 天的临时文件，告诉我数量和大小。
+$windows-space-cleanup 深度检查 C 盘，告诉我哪些文件占用最大，先不改动。
+$windows-space-cleanup 预览旧临时文件和崩溃转储，分组列出数量与大小。
+$windows-space-cleanup 帮我核对 QQ 目录，评估迁移到 D 盘的空间要求。
+$windows-space-cleanup 我想恢复迁移前的目录位置，请保留迁移后新增的文件。
 ```
 
-也可以在项目根目录运行只读盘点，输出 JSON。
+也可在项目根目录直接使用命令行。将 python 换成实际的 CPython 路径即可。结果是 JSON，容量单位为字节，失败时返回非零退出码。不要公开包含个人路径的原始报告。
+
+## 1. 分析占用
 
 ```powershell
 python -B scripts/space.py
+python -B scripts/space.py scan --deep --top 15
 ```
 
-## 功能与限制
+默认检查各固定盘可用空间、下载和桌面、部分聊天软件和浏览器目录、开发工具、模型、Docker、WSL 以及 Codex。读取系统设置和部分应用配置，仅核对候选位置。自定义安装、额外用户配置及非默认路径可能需要在应用内确认。
 
-- 统计固定盘可用空间和常见目录的逻辑大小，识别目录联接。检查下载、聊天数据、浏览器缓存、开发工具、Codex、模型和部分 Docker / WSL 路径。自定义位置可能需要单独核实。
-- 默认不删除文件。内置清理只针对当前用户标准 C 盘 Temp 顶层、创建和修改都超过 30 天的普通 `.tmp` 文件。确认对应预览后才执行，删除会绕过回收站。预览令牌只用于核对候选文件，不能代替人工确认。
-- [迁移流程](references/migration.md) 供 Codex 按具体应用和授权范围执行。未提供一键搬迁所有软件的脚本。操作前请备份重要数据，确认目标盘容量和应用状态。
-- 扫描范围有限。云端占位文件、无权限路径和链接目标可能跳过。逻辑大小和实际可释放空间可能不同。
+深度模式额外统计**当前用户目录**、一级目录占用及大文件排行。默认只显示大文件所属分组，添加 `--show-paths` 才显示完整文件名。不会遍历整块系统盘、其他用户或联接目标。
 
-分享扫描结果前，请隐去用户名和私人目录路径。脚本不会自行上传扫描报告。
+- `profile.bytes` 是本次深度遍历的逻辑大小，单次遍历按文件标识去重硬链接。多个视图可能重叠，不要直接相加。
+- `partial` 表示有跳过项。查看 `links`、`errors` 和 `target`。程序跳过重解析点、离线数据及无法访问的路径。
+- `missing` 表示该位置不存在。软件可能把数据存到了其他地方。压缩、稀疏文件、不同目录之间的硬链接和其他进程写入均会影响实际可用空间。
+
+## 2. 预览和清理
+
+| 命令中的组名 | 扫描范围 |
+| --- | --- |
+| temp | 标准用户 Temp 顶层的 .tmp |
+| temp-tree | 同一 Temp 中含子目录的 .tmp，已包含 temp |
+| dumps | 用户 CrashDumps 顶层的 .dmp |
+| npm-logs | 默认 npm-cache/_logs 顶层的 .log，Node 运行时停用 |
+
+```powershell
+python -B scripts/space.py clean temp --details
+```
+
+只考虑 C 盘标准位置、创建和修改均超过 30 天的非空普通文件。排除隐藏、系统、只读、加密、多硬链接、联接和离线文件。文件年龄只是筛选条件，不能证明内容无用。先确认没有仍需保留的日志、调试转储和恢复文件。
+
+**删除会绕过回收站。** 用户确认这一批后，使用同组预览的 token 执行 `python -B scripts/space.py clean temp --apply TOKEN`。令牌 15 分钟有效，绑定文件路径、标识、大小和时间等元数据。候选清单不符时拒绝执行，执行中占用或变动的文件会跳过。查看 removed、skipped、logical_bytes 和前后可用空间。旧参数 --delete-approved-temp 仍适用于顶层 temp 的新预览。
+
+## 3. 校验迁移、释放原件与回滚
+
+[完整迁移操作与故障处理](references/migration.md) · 仅适用于当前用户目录内、已关闭应用的普通数据文件夹。需要本地固定 NTFS 卷和已存在的目标父目录。请先用测试数据演练，重要数据应另有独立备份。
+
+```powershell
+python -B scripts/space.py move "$HOME\Documents\ExampleData" "D:\Archive\ExampleData"
+```
+
+此命令只预览。选定操作、核实源和目标、确认影响后，在同一条命令末尾追加 `--apply TOKEN`。每个动词独立预览和授权。不要一次运行全部动作。
+
+| 操作 | 作用 |
+| --- | --- |
+| move | 复制两份、逐文件 SHA256 校验、保留旧目录、创建联接、测试写入 |
+| release | 应用验收后，删除与已校验备份相符的旧原件。目标盘备份保留 |
+| rollback | 将活动数据移回原路径，保留迁移后新增内容和目标盘副本 |
+| recover | 仅在切换中断且原路径消失、三份数据一致时恢复原名 |
+
+迁移阶段需在目标盘预留约两份数据。完成 move 时旧数据仍在原盘，release 以后才会释放这部分空间。备份与活动副本在同一目标盘，无法抵御该盘损坏。没有自动删除备份的命令。
+
+不支持直接搬迁操作系统、运行中的 Codex、同步根目录、虚拟磁盘、特殊权限目录或程序安装目录。脚本不会修改已知文件夹的注册表设置。没有任何脚本能保证覆盖所有断电、并发写入和硬件故障；不一致时请保留所有副本，先核实目录状态。
+
+## 运行测试
+
+测试在新建的临时目录中创建模拟数据。清理用例将根目录替换为测试夹具，不操作真实缓存。跨卷用例需要手动指定另一块固定 NTFS 盘上可写的已有目录。
+
+```powershell
+python -B -m unittest discover -s tests -v
+# 可选，在当前 PowerShell 会话内启用跨盘测试
+$env:WSC_TEST_TARGET = 'D:\Projects'
+python -B -m unittest discover -s tests -v
+```
