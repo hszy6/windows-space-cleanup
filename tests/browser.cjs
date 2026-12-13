@@ -8,6 +8,10 @@ const assert = require("node:assert/strict");
     const page = await browser.newPage({offline:true});
     page.setDefaultTimeout(5000);
     const errors = [];
+    const requests = [];
+    page.on("request", req => {
+      if (req.url() !== pathToFileURL(process.argv[2]).href) requests.push(req.resourceType());
+    });
     page.on("pageerror", e => errors.push(e.message));
     await page.goto(pathToFileURL(process.argv[2]).href);
     assert.deepEqual(errors, []);
@@ -40,7 +44,8 @@ const assert = require("node:assert/strict");
     assert.equal(await page.getAttribute("body","class"),theme);
     assert.match(await page.innerText("#planBody"),/预计/);
     assert.deepEqual(errors, []);
-    console.log("Offline browser interactions passed");
+    assert.deepEqual(requests, []);
+    console.log("Offline browser interactions passed without external requests");
   } finally {
     await browser.close();
   }
