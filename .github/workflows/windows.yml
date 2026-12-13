@@ -1,20 +1,114 @@
 name: Windows tests
 on:
-  push:
   pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   unittest:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.12', '3.13']
+        include:
+          - {os: windows-2022, python: '3.10'}
+          - {os: windows-2022, python: '3.11'}
+          - {os: windows-2025, python: '3.12'}
+          - {os: windows-2025, python: '3.13'}
+          - {os: windows-2025, python: '3.14'}
+    env:
+      PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
         with:
-          python-version: ${{ matrix.python-version }}
-      - run: node --version
-      - run: python -B -m unittest discover -s tests -v
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Prepare two local NTFS volumes
+        shell: pwsh
+        run: |
+          node --version
+          $source = python -c "import tempfile,pathlib; print(pathlib.Path(tempfile.gettempdir()).drive)"
+          $target = (Get-Item .).PSDrive.Name + ':'
+          if ($source -eq $target) { throw 'Different volumes required for migration tests' }
+          "WSC_TEST_TARGET=$pwd" >> $env:GITHUB_ENV
+      - if: matrix.python != '3.12'
+        run: python -B -m unittest discover -s tests -v
+      - if: matrix.python == '3.12'
+        name: Lint and measure application coverage
+        shell: pwsh
+        run: |
+          python -m pip install coverage==7.10.7 ruff==0.17.7
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ruff check scripts tests tools examples setup_skill.py --select E4,E7,E9,F,I,B --target-version py310
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ruff format --check scripts tests tools examples setup_skill.py --line-length 100 --target-version py310
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m coverage run --source scripts -m unittest discover -s tests -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m coverage xml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m coverage report --fail-under=80
+      - if: matrix.python == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+          if-no-files-found: error
+
+  package:
+    needs: unittest
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify version and bundle
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            python -B tools/package_skill.py --output dist --tag $env:GITHUB_REF_NAME
+          } else {
+            python -B tools/package_skill.py --output dist
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/check_bundle.py dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-package
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'hszy6/windows-space-cleanup'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-package
+          path: dist
+      - name: Publish the verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          file="windows-space-cleanup-$GITHUB_REF_NAME.zip"
+          sha256sum -c "$file.sha256"
+          extra=()
+          if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then extra+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" --verify-tag "${extra[@]}" --title "Windows Space Cleanup $GITHUB_REF_NAME" --notes "Download the versioned ZIP and verify its SHA-256. See [changes](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md), [testing](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/testing.md) and [terms](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/NOTICE.md). No open-source license is granted. 预览请先使用模拟数据。监控默认关闭，清理操作需要单独确认。"

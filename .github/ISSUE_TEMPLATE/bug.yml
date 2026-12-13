@@ -1,0 +1,24 @@
+name: 错误报告 / Bug
+description: 使用模拟数据描述可复现的问题。Report a reproducible problem.
+body:
+  - type: markdown
+    attributes:
+      value: "安全或隐私问题请[私下报告](https://github.com/hszy6/windows-space-cleanup/security/advisories/new)。Do not post credentials, reports, paths or logs."
+  - type: input
+    id: platform
+    attributes:
+      label: 项目、Windows 和 Python 版本 / Versions
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 模拟数据复现步骤 / Synthetic steps
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期与实际结果 / Expected and actual outcome
+    validations:
+      required: true

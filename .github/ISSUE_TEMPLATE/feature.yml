@@ -1,0 +1,19 @@
+name: 功能建议 / Feature
+description: 提出使用场景及改进建议。Suggest an improvement.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 希望解决的问题 / User need
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 期望行为与验收方式 / Expected behavior and acceptance criteria
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 数据安全和隐私影响 / Safety and privacy

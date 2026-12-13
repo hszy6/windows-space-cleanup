@@ -1,5 +1,9 @@
 # Windows C 盘空间助手
 
+[English](README.en.md) · [预览版下载](https://github.com/hszy6/windows-space-cleanup/releases) · [试用与兼容性](docs/testing.md) · [版本记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md)
+
+**公开预览，暂未采用开源许可证。** 详见[授权说明](NOTICE.md)。
+
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
 [下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [目录树、导出与监控](docs/experience.md) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
@@ -38,7 +42,17 @@ python -B examples/demo.py demo.html
 
 ## 安装与调用
 
-从 GitHub 的 **Code → Download ZIP** 下载并解压。把包含 `SKILL.md` 的文件夹改名为 `windows-space-cleanup`，放到 `%USERPROFILE%\.codex\skills\`。如果设置了 `CODEX_HOME`，请放到其 `skills` 子目录。重新打开 Codex 后可使用以下提示。
+推荐从 [Releases](https://github.com/hszy6/windows-space-cleanup/releases) 下载带版本号的 ZIP 及对应 .sha256 文件。用 `Get-FileHash .\windows-space-cleanup-v0.1.0-rc.1.zip -Algorithm SHA256` 核对摘要后解压。在包含 SKILL.md 的目录中执行下列命令。
+
+```powershell
+python -B setup_skill.py install
+# 确认预览位置后安装
+python -B setup_skill.py install --apply
+```
+
+默认使用 CODEX_HOME 或用户目录下的 .codex。目录为联接时，用 --home 指定实际本地路径。安装不会覆盖已有版本。升级或卸载前，若已开启监控，请先运行 `python -B scripts/space.py monitor uninstall`。再从外部解压目录运行 `python -B setup_skill.py uninstall` 预览，追加 --apply 后将旧版移至同一 Codex 主目录下的 skill-backups，保留配置、历史和隔离数据。
+
+也可手动安装。从 GitHub 的 **Code → Download ZIP** 下载并解压。把包含 `SKILL.md` 的文件夹改名为 `windows-space-cleanup`，放到 `%USERPROFILE%\.codex\skills\`。如果设置了 `CODEX_HOME`，请放到其 `skills` 子目录。重新打开 Codex 后可使用以下提示。
 
 ```text
 $windows-space-cleanup 记录今天的磁盘快照，生成最近 30 天的空间趋势与预警报告。

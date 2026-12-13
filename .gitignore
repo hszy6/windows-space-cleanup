@@ -8,3 +8,8 @@ history-v1.json
 history.lock
 settings.json
 WindowsSpaceCleanup-Quarantine/
+
+.coverage
+coverage.xml
+/dist/
+.ruff_cache/

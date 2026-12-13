@@ -1,0 +1,35 @@
+name: 试用反馈 / User trial
+description: 仅使用模拟报告。Share synthetic demo results only.
+body:
+  - type: markdown
+    attributes:
+      value: "请先按[试用清单](https://github.com/hszy6/windows-space-cleanup/blob/main/docs/testing.md)操作。No real data, logs, screenshots or IDs."
+  - type: input
+    id: setup
+    attributes:
+      label: 项目版本、Windows 版本、架构、语言、Python、浏览器 / Environment
+    validations:
+      required: true
+  - type: dropdown
+    id: completion
+    attributes:
+      label: 试用结果 / Outcome
+      options:
+        - 全部通过 / Passed
+        - 部分完成 / Partial
+        - 无法开始 / Blocked
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: 目录树、主题、前后对比和表格的完成情况、耗时与困难 / Steps, time and obstacles
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私检查 / Privacy
+      options:
+        - label: 仅包含模拟数据 / Synthetic data only
+          required: true
