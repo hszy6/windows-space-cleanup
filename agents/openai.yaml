@@ -1,4 +1,4 @@
 interface:
   display_name: "Windows C 盘空间助手"
-  short_description: "扫描大文件与缓存，按预览清理旧文件，校验迁移结果并支持回滚"
+  short_description: "生成离线磁盘图表，检查软件占用，预览清理方案并支持迁移回滚"
   default_prompt: "使用 $windows-space-cleanup 只读检查 C 盘，列出可清理和适合迁移的项目。"

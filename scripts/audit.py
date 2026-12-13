@@ -159,7 +159,11 @@ def inventory(paths):
         groups.setdefault(path, []).append(label)
     rows = []
     for path, labels in groups.items():
-        row = dict(measure(path), labels=labels, drive=path.drive)
+        # An invalid application override must never widen the audit to a whole drive.
+        if path.anchor and path == Path(path.anchor):
+            row = dict(path=str(path), status="root_excluded", labels=labels, drive=path.drive)
+        else:
+            row = dict(measure(path), labels=labels, drive=path.drive)
         if "bytes" in row:
             parents = [p for p in path.parents if p in groups]
             if parents:

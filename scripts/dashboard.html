@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>磁盘空间报告 · Windows 空间助手</title>
+<style>
+:root{--ink:#172e36;--dim:#526972;--teal:#006d61;--mint:#d9f4e9;--line:#dce4e5;--blue:#5569bf;--paper:#f3f6f6}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{width:min(1170px,93%);margin:auto}header{background:#112f36;color:#fff}
+header>div,.between,.right,.tools,.chip,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header>div,.between{justify-content:space-between}header>div{min-height:62px;padding:10px 0}
+.logo{display:flex;gap:10px;align-items:center;font-weight:650;letter-spacing:1px}
+.logo svg{width:28px;color:#6ed8bd}button,select,input{border:1px solid #cdd9db;border-radius:8px;padding:8px 12px;background:white;color:inherit;font:inherit;min-width:0}
+button{cursor:pointer}button:hover,button:focus-visible{border-color:var(--teal);background:#e5f3f0}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #67b7fb}
+header button{background:transparent;border-color:#557078}header button:hover,header button:focus-visible{background:#284951;border-color:#a3c9c9}
+header span{color:#a6dbcf;font-size:13px}.title{margin:29px 0 21px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,3vw,35px);letter-spacing:-.6px}h2{font-size:18px}h3{font-size:15px}
+p,small,.muted{color:var(--dim)}small,.muted{font-size:12.5px}.grid{display:grid;gap:18px;grid-template-columns:1.18fr 1fr;margin-bottom:18px;align-items:start}
+.card{padding:23px 25px;border:1px solid var(--line);background:white;border-radius:16px;min-width:0}
+.disks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(390px,100%),1fr));gap:18px;margin-bottom:18px}
+.disk{display:flex;gap:24px;align-items:center}
+.ring{position:relative;width:112px;flex-shrink:0;aspect-ratio:1;display:grid;place-items:center}
+.ring svg{width:100%;height:100%;position:absolute;transform:rotate(-90deg)}
+.ring b{font-size:22px}.ring span{font-size:12px;color:var(--dim);display:block}
+.ring div{text-align:center;line-height:1.35}.disk .values{flex:1}.big{font-size:27px;font-weight:650;line-height:1.7}
+.legend{font-size:13px;color:var(--dim);gap:16px}.dot:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--tint,var(--teal))}
+.tag{display:inline-block;background:#edf2f4;border-radius:6px;padding:3px 8px;color:#475f68;font-size:12px}
+.good{color:#006455;background:var(--mint)}.warn{background:#fff0d4;color:#7e4d07}
+.bars{margin:18px 0}.barline{display:grid;grid-template-columns:minmax(110px,1.15fr) 1.65fr 86px;align-items:center;gap:12px;margin:13px 0}
+.barline span{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.barline b{text-align:right;font-size:13px}
+.track{height:10px;background:#eff3f4;border-radius:9px;overflow:hidden}.fill{height:100%;border-radius:inherit;background:var(--teal)}
+.barline:nth-child(n+2) .fill{background:#4ca699}
+.barline:nth-child(n+5) .fill{background:#84c3b9}
+.group{color:var(--teal);font-weight:600}.lead{margin:15px 0 9px}.lead strong{font-size:30px;display:block;line-height:1.25}
+.clean{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #edf1f2}
+.clean span:last-child{text-align:right}.note{padding:12px 15px;border-radius:10px;margin-top:16px;background:#f0f7f5;color:#315a55;font-size:13px}
+section.full{margin:0 0 18px}.tools{margin:18px 0;gap:8px}.tools input{flex:1;min-width:140px}.tools select{max-width:100%}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:13px}
+th,td{padding:12px 10px;border-bottom:1px solid #e8edef;vertical-align:middle}th{color:var(--dim);background:#f4f7f8;font-weight:500;white-space:nowrap}
+td:first-child{width:23%;font-weight:600}td:nth-child(2),td:nth-child(3),td:nth-child(4){white-space:nowrap}
+td:nth-child(4),th:nth-child(4){text-align:right}td:last-child{min-width:210px;max-width:380px}td small{display:block;font-weight:400}
+td code{white-space:normal;overflow-wrap:anywhere;display:block;font-size:12px;color:var(--dim);margin:4px 0}
+tbody tr:hover{background:#f7fbfa}details{margin-top:12px}summary{cursor:pointer;color:var(--teal);font-weight:600}
+ol{padding-left:24px}li{overflow-wrap:anywhere;padding:4px}li b{float:right;margin-left:10px}li:after{content:"";display:block;clear:both}
+footer{padding:7px 0 34px;text-align:center}#empty{padding:20px 0;text-align:center}
+[hidden]{display:none!important}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.disk{gap:16px}.card{padding:19px}.ring{width:95px}}
+@media(max-width:530px){.card{padding:16px}.ring{width:80px}.ring b{font-size:17px}.big{font-size:21px}.barline{grid-template-columns:1.35fr 1fr 74px;gap:7px}.tools>*{flex:1}.tools input{flex-basis:100%}.legend{gap:3px}.disk{gap:12px}.title{margin:16px 0}header .right span{display:none}}
+@media screen and (max-width:680px){
+thead{display:none}table,tbody,tr,td{display:block}tr{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
+td{padding:0;border:0}td:first-child{width:auto;grid-column:1;grid-row:1}td:nth-child(4){grid-column:2;grid-row:1}
+td:nth-child(2),td:nth-child(3){font-size:12px;color:var(--dim)}td:nth-child(3){text-align:right}
+td:last-child{grid-column:1/-1;max-width:none;min-width:0}td code{font-size:11px}
+}
+@media print{body{background:white;font-size:11px}header,.tools,#switch,button{display:none}main{width:100%}.card{padding:11px}.grid,.disks{display:block}.disk,.grid .card,tr{break-inside:avoid}.scroll{overflow:visible}td,th{padding:6px;font-size:10px}td:last-child{min-width:0}.fill,.track,.tag{print-color-adjust:exact}.card{margin-bottom:8px}}
+</style>
+</head>
+<body>
+<header><div>
+<div class="logo"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="4" width="26" height="24" rx="6"/><path d="M9 21V14m7 7V9m7 12v-4" stroke-linecap="round"/></svg>Windows 空间助手</div>
+<div class="right"><span>离线快照 · 只读</span><button id="print">打印 / 保存 PDF</button></div>
+</div></header>
+<main>
+<noscript>此离线报告需要启用浏览器本地 JavaScript 才能显示图表。</noscript>
+<div class="title between"><div><h1>磁盘空间报告</h1><p id="date"></p></div><span class="tag" id="privacy"></span></div>
+<div class="disks" id="disks"></div>
+<div class="grid">
+<section class="card"><div class="between"><h2>目录占用排行</h2><select id="switch" aria-label="排行磁盘"></select></div>
+<div class="bars" id="rank"></div><p class="muted">仅展示已统计的非空目录，最多 8 项。排除重复的子目录。条形长度以本组最大值为基准。</p></section>
+<section class="card"><div class="between"><h2>清理预览</h2><span class="tag good">未执行删除</span></div><div id="clean"></div>
+<div class="note">临时文件的递归结果已包含顶层。预览仅统计超过 30 天的候选文件，操作前请在 Skill 中重新核对。</div></section>
+</div>
+<section class="card full" id="profile" hidden></section>
+<section class="card full">
+<div class="between"><h2>应用与目录明细</h2><span id="count" class="group" aria-live="polite"></span></div>
+<div class="tools"><input id="query" type="search" placeholder="搜索应用或数据类型" aria-label="搜索应用或数据类型"><select id="volume" aria-label="磁盘"></select><select id="category" aria-label="类别"></select><select id="sort" aria-label="排序"><option value="size">占用从高到低</option><option value="name">应用名称</option></select><button id="reset">重置</button></div>
+<div class="scroll"><table><thead><tr><th>应用 / 目录</th><th>位置</th><th>识别依据</th><th>逻辑大小</th><th>建议与说明</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p id="empty" hidden>没有匹配的目录，请更换筛选条件。</p>
+<p id="coverage" class="muted" style="margin-top:16px"></p>
+</section>
+<footer class="muted">目录大小不等同于可释放空间。硬链接、压缩、稀疏文件和扫描期间的写入可能影响统计。</footer>
+</main>
+<script id="snapshot" type="application/json">/*REPORT_DATA*/</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("snapshot").textContent);
+const esc=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function size(n){
+ if(n==null)return "未统计";
+ let i=0;while(n>=1024&&i<5){n/=1024;i++}
+ return n.toLocaleString("zh-CN",{maximumFractionDigits:2})+" "+["B","KiB","MiB","GiB","TiB","PiB"][i];
+}
+const num=n=>n.toLocaleString("zh-CN");
+function bars(items){
+ const max=Math.max(1,...items.map(i=>i.size));
+ return items.map(i=>'<div class="barline"><span title="'+esc(i.name)+'">'+esc(i.name)+'</span><div class="track"><div class="fill" style="width:'+Math.min(100,i.size/max*100)+'%"></div></div><b>'+size(i.size)+'</b></div>').join("")||'<p>没有可展示的非空目录。</p>';
+}
+function options(values,title){
+ return (title?'<option value="">'+title+'</option>':"")+values.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join("");
+}
+$("date").textContent="扫描时间 "+data.created.replace("T"," ")+"  ·  "+(data.profile?"含用户目录深度分析":"常用位置分析");
+$("privacy").textContent=data.private?"包含私人路径 · 仅供本机查看":"已隐藏路径和个人文件名";
+$("privacy").className="tag "+(data.private?"warn":"good");
+$("disks").innerHTML=data.disks.map((d,i)=>{
+ const used=d.total?Math.min(100,100*d.used/d.total):0;
+ const color=used>=90?"#b35223":i%2?"#5569bf":"#007868";
+ return '<article class="card disk" style="--tint:'+color+'"><div class="ring"><svg viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="16" fill="none" stroke="#e5eeef" stroke-width="4"/><circle cx="21" cy="21" r="16" fill="none" stroke="'+color+'" stroke-width="4" pathLength="100" stroke-dasharray="'+used+' 100"/></svg><div><b>'+used.toFixed(1)+'%</b><span>已用</span></div></div><div class="values"><h3>'+esc(d.drive)+' 可用空间</h3><div class="big">'+size(d.free)+'</div><div class="legend"><span class="dot">已用 '+size(d.used)+'</span><span>总计 '+size(d.total)+'</span></div></div></article>';
+}).join("")||"<p>未读取到固定磁盘信息。</p>";
+const volumes=[...new Set([...data.disks,...data.rows].flatMap(r=>[r.drive,r.target]).filter(v=>v&&v!=="—"))].sort();
+$("switch").innerHTML=options(volumes,"全部磁盘");
+$("switch").value=volumes.includes("C:")?"C:":"";
+function rank(){
+ const list=data.rows.filter(r=>!r.nested&&r.size>0&&(!$("switch").value||r.drive===$("switch").value)).sort((a,b)=>b.size-a.size).slice(0,8);
+ $("rank").innerHTML=bars(list.map(r=>({name:r.app+" · "+r.kind,size:r.size})));
+}
+$("switch").onchange=rank;rank();
+const hasTree=data.cleanup.some(r=>!r.included&&r.key==="temp-tree"&&r.enabled);
+const enabled=data.cleanup.filter(r=>r.enabled&&(!r.included||!hasTree));
+const amount=enabled.reduce((a,r)=>a+r.size,0);
+$("clean").innerHTML='<div class="lead"><strong>'+ (enabled.length?size(amount):"暂无统计")+'</strong><span class="muted">可预览组的候选大小 · 已排除重复项</span></div>'+data.cleanup.map(r=>{
+ const label=r.enabled?num(r.count)+" 项 · "+size(r.size):r.reason==="close_application"?"应用运行中":r.reason==="cannot_check_application"?"无法核实进程":"路径不适用";
+ return '<div class="clean"><span>'+esc(r.title)+'</span><span>'+label+(r.errors?" · 部分跳过":"")+'</span></div>';
+}).join("");
+if(data.profile){
+ const p=data.profile, panel=$("profile"); panel.hidden=false;
+ panel.innerHTML='<div class="between"><h2>用户目录深度分析</h2><strong>'+size(p.size)+' · '+num(p.count)+' 个文件</strong></div><div class="bars">'+bars(p.groups.slice(0,6))+'</div><p class="muted">跳过链接或离线项 '+num(p.links)+' 个，读取失败 '+num(p.errors)+' 项，已去重 '+num(p.duplicates)+' 个硬链接。此视图与应用明细有重叠。</p><details><summary>大文件排行 · '+(data.private?"完整路径":"仅显示所属分组")+'</summary><ol>'+p.files.map(f=>'<li><b>'+size(f.size)+'</b>'+esc(f.name)+'</li>').join("")+'</ol></details>';
+}else if(data.profileUnavailable){$("profile").hidden=false;$("profile").textContent="用户目录不可用，已跳过深度分析。"}
+$("volume").innerHTML=options(volumes,"全部磁盘");
+$("category").innerHTML=options([...new Set(data.rows.map(r=>r.category))].sort(),"全部类别");
+const stateText={root_excluded:"已排除整盘",partial:"部分统计",link_or_offline:"链接或离线",unavailable:"无法访问",not_directory:"类型不符",remote_or_relative:"非本地路径"};
+function render(){
+ const q=$("query").value.trim().toLowerCase(), vol=$("volume").value, cat=$("category").value;
+ let list=data.rows.filter(r=>(!vol||vol===r.drive||vol===r.target)&&(!cat||r.category===cat)&&(r.app+" "+r.category+" "+r.kind).toLowerCase().includes(q));
+ list.sort((a,b)=>$("sort").value==="name"?a.app.localeCompare(b.app,"zh-CN"):(b.size??-1)-(a.size??-1));
+ $("count").textContent=list.length+" / "+data.rows.length+" 项";
+ $("empty").hidden=!!list.length;
+ $("rows").innerHTML=list.map(r=>{
+ const location=esc(r.drive)+(r.target!=="—"?" → "+esc(r.target):"");
+ const state=stateText[r.state];
+ const path=r.path?'<code>'+esc(r.path)+(r.destination?" → "+esc(r.destination):"")+'</code>':"";
+ return '<tr><td>'+esc(r.app)+'<small>'+esc(r.category)+' · '+esc(r.kind)+'</small>'+path+'</td><td>'+location+'</td><td>'+esc(r.evidence)+'</td><td><b>'+size(r.size)+'</b><small>'+(r.files==null?"":num(r.files)+" 个文件")+'</small></td><td>'+(state?'<span class="tag warn">'+state+(r.skipped?" · 跳过 "+num(r.skipped):"")+'</span> ':"")+(r.nested?'<span class="tag">含于上级</span> ':"")+esc(r.advice)+'</td></tr>';
+ }).join("");
+}
+$("query").oninput=render;
+for(const id of ["category","volume","sort"])$(id).onchange=render;
+$("reset").onclick=()=>{for(const id of ["category","volume","query"])$(id).value="";$("sort").value="size";render()};
+$("print").onclick=()=>window.print();
+$("coverage").textContent="另有 "+data.missing+" 个候选位置未找到。常见位置仅供核对，不代表已确认安装。箭头指向链接目标；上级目录可能包含子项，勿直接相加。";
+render();
+</script>
+</body></html>

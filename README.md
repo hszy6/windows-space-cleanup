@@ -7,6 +7,7 @@
 从 GitHub 的 **Code → Download ZIP** 下载并解压。把包含 `SKILL.md` 的文件夹改名为 `windows-space-cleanup`，放到 `%USERPROFILE%\.codex\skills\`。如果设置了 `CODEX_HOME`，请放到其 `skills` 子目录。重新打开 Codex 后可使用以下提示。
 
 ```text
+$windows-space-cleanup 生成一份可筛选的离线 HTML 磁盘空间报告，隐藏私人路径。
 $windows-space-cleanup 深度检查 C 盘，告诉我哪些文件占用最大，先不改动。
 $windows-space-cleanup 预览旧临时文件和崩溃转储，分组列出数量与大小。
 $windows-space-cleanup 帮我核对 QQ 目录，评估迁移到 D 盘的空间要求。
@@ -29,6 +30,30 @@ python -B scripts/space.py scan --deep --top 15
 - `profile.bytes` 是本次深度遍历的逻辑大小，单次遍历按文件标识去重硬链接。多个视图可能重叠，不要直接相加。
 - `partial` 表示有跳过项。查看 `links`、`errors` 和 `target`。程序跳过重解析点、离线数据及无法访问的路径。
 - `missing` 表示该位置不存在。软件可能把数据存到了其他地方。压缩、稀疏文件、不同目录之间的硬链接和其他进程写入均会影响实际可用空间。
+
+### 离线可视化报告
+
+```powershell
+python -B scripts/space.py report --deep --top 15 --output "空间报告.html"
+```
+
+用启用 JavaScript 的浏览器打开生成的单个 HTML 文件，无需服务器或联网。输出目录须已存在，文件重名时会拒绝写入。省略 `--deep` 可跳过用户目录深度扫描。
+
+- 查看各固定盘已用比例、可用空间和目录排行。在明细中搜索软件，按盘符、类别筛选，按大小或名称排序。打印按钮可调用浏览器打印或另存 PDF。
+- 排行排除已纳入上级的子目录，明细仍保留这些项目。清理预览避免重复计算 Temp 顶层与递归结果。无法访问的目录显示为未统计。
+- 默认隐藏完整路径、私人文件名和自定义目录名。附加 `--show-paths` 会把路径写入文件，适合仅在本机定位。两种模式均不导出清理令牌，报告没有执行操作的按钮。应用名称、盘符和容量仍然可见，分享前请复核。
+
+### 软件适配范围
+
+| 类型 | 本版增加的常见位置示例 |
+| --- | --- |
+| 浏览器 | Firefox 多配置缓存、Brave 和 Vivaldi 的网页与代码缓存 |
+| 办公与通讯 | 腾讯会议、钉钉、飞书、Teams、Slack、Discord、Zoom、WPS、Notion、Obsidian |
+| 开发 | Cursor、Windsurf、Antigravity、JetBrains 多版本、Postman、Maven、Cargo、Rustup、Bun、Deno、Composer、Poetry、Android SDK 和模拟器 |
+| 游戏与图形 | Epic Games、WeGame 网页数据、Unity、Unreal Engine、NVIDIA、AMD、Intel 着色器缓存 |
+| 影音及 AI | 剪映、CapCut、OBS、Spotify、Blender、网易云音乐、Whisper、PaddleOCR、EasyOCR、荣耀预装模型 |
+
+适配侧重只读发现、分类和处置建议。扫描结果新增 `app`、`category`、`kind`、`evidence` 和 `advice` 字段。部分规则读取系统设置、应用配置或环境变量，其余为候选路径。不同软件版本和自定义存储设置可能影响识别。发现某个目录不能证明软件仍安装，也不意味着整个目录可以删除。新适配没有增加删除范围。
 
 ## 2. 预览和清理
 
@@ -70,7 +95,7 @@ python -B scripts/space.py move "$HOME\Documents\ExampleData" "D:\Archive\Exampl
 
 ## 运行测试
 
-测试在新建的临时目录中创建模拟数据。清理用例将根目录替换为测试夹具，不操作真实缓存。跨卷用例需要手动指定另一块固定 NTFS 盘上可写的已有目录。
+测试在新建的临时目录中创建模拟数据。清理用例将根目录替换为测试夹具，不操作真实缓存。报告的交互逻辑测试使用 Node.js 和模拟 DOM，无 Node.js 时会跳过该项。运行 Skill 和查看报告都不依赖 Node.js。跨卷用例需要手动指定另一块固定 NTFS 盘上可写的已有目录。
 
 ```powershell
 python -B -m unittest discover -s tests -v

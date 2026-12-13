@@ -8,6 +8,7 @@ import shutil
 import winreg
 from pathlib import Path
 
+from adapters import describe, discover
 from audit import extra_locations, inventory, measure, plain
 
 SHELL = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
@@ -80,7 +81,18 @@ def locations():
                     paths[f"WSL-{i}"] = Path(winreg.QueryValueEx(sub, "BasePath")[0])
     except OSError:
         pass
+    for key, name in (
+        ("Downloads", DOWNLOAD),
+        ("Desktop", "Desktop"),
+        ("Music", "My Music"),
+        ("Pictures", "My Pictures"),
+        ("Videos", "My Video"),
+    ):
+        configured = setting(SHELL, name, None)
+        if configured and configured.is_absolute() and configured != Path(configured.anchor):
+            paths[key + "-registry"] = configured
     paths.update(extra_locations())
+    paths.update(discover(home, local, roaming))
     # QQ NT may override the default Documents location.
     public = Path(os.getenv("PUBLIC", "")) / "Documents/Tencent/QQ/UserDataInfo.ini"
     try:
@@ -121,10 +133,15 @@ def main():
     parser = argparse.ArgumentParser(description="Windows space audit, cleanup and migration")
     parser.add_argument("--delete-approved-temp", help="Apply an approved top-level Temp preview")
     actions = parser.add_subparsers(dest="action")
-    scan = actions.add_parser("scan")
-    scan.add_argument("--deep", action="store_true", help="Scan the current user profile once")
-    scan.add_argument("--top", type=int, choices=range(1, 101), metavar="1-100", default=15)
-    scan.add_argument("--show-paths", action="store_true", help="Include private large-file paths")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--deep", action="store_true", help="Scan the current user profile once")
+    common.add_argument("--top", type=int, choices=range(1, 101), metavar="1-100", default=15)
+    common.add_argument(
+        "--show-paths", action="store_true", help="Include private large-file paths"
+    )
+    actions.add_parser("scan", parents=[common])
+    output = actions.add_parser("report", parents=[common], help="Create a new offline HTML report")
+    output.add_argument("--output", type=Path, required=True, metavar="FILE.html")
     clean = actions.add_parser("clean")
     clean.add_argument("group", choices=cleanup.RULES)
     clean.add_argument("--details", action="store_true")
@@ -151,6 +168,18 @@ def main():
         report = Migration(args.source, args.destination).run(args.action, args.apply)
     else:
         folders = inventory(locations())
+        for folder in folders:
+            folder.update(describe(folder["labels"]))
+            if "bytes" in folder and folder["kind"] in (
+                "工具链",
+                "扩展",
+                "混合数据",
+                "预装模型",
+                "离线内容",
+                "运行数据",
+                "虚拟设备",
+            ):
+                folder["review"] = "app_specific_only"
         plans = {g: cleanup.preview(g) for g in cleanup.RULES}
         report = dict(
             drives=dict(drives()),
@@ -161,6 +190,10 @@ def main():
         )
         if getattr(args, "deep", False):
             report["profile"] = measure(Path.home(), args.top, args.show_paths)
+        if args.action == "report":
+            from report import export
+
+            report = export(report, args.output, args.show_paths)
     print(json.dumps(report, ensure_ascii=True))
 
 
