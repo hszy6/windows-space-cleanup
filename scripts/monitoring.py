@@ -104,6 +104,11 @@ def run(data, cfg, remind=False, *, directory=None, now=None):
         for drive, v in views["latest"]["volumes"].items()
         for a in v["alerts"]
     ]
+    q = data.get("quarantine", {})
+    if q.get("over_limit") or q.get("review"):
+        alerts.append("隔离区容量或保留期限需要复核")
+    if q.get("interrupted") or q.get("unknown") or q.get("unavailable"):
+        alerts.append("隔离区有未完成批次或状态异常")
     periods = {
         "week": f"{now.isocalendar().year}-W{now.isocalendar().week:02d}",
         "month": now.strftime("%Y-%m"),

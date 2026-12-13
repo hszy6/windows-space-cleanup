@@ -35,6 +35,7 @@ class Base(unittest.TestCase):
 
     def cli(self, *args):
         with (
+            patch("operations.home", return_value=self.root / "runtime"),
             patch.object(sys, "argv", ["space.py", *map(str, args)]),
             patch("builtins.print") as out,
         ):

@@ -4,6 +4,12 @@
 
 Investigate Windows disk usage, compare snapshots, and review cleanup candidates in a local, interactive report. Use it as a Codex skill or a command-line tool. The dashboard and some output labels are in Chinese. This preview has no open-source license.
 
+## On main, after the first preview
+
+Use `python -B scripts/space.py doctor` for read-only diagnostics. The `operations` command lists up to 500 local change attempts. Use `batches` for age, capacity and interrupted copies, then `verify BATCH` for content verification. Only use `repair BATCH` on interrupted staging after reviewing the original and redundant copies. For interrupted migration before switching directories, `resume SOURCE DESTINATION` previews reuse of fully verified files. Neither operation applies without its own token.
+
+Use `scan --quick` for disk totals or `scan --deep --progress --workers 2` for folder measurements. Ctrl+C or creation of the file named by --cancel-file cancels the scan. Opt-in --incremental caches metadata fingerprints, never file contents. Use a fresh scan for authoritative figures. See the [stability guide](docs/stability.md) for constraints and NTFS benchmarks.
+
 ## Try it without scanning your computer
 
 Download the versioned ZIP and its matching .sha256 file from Releases. Check the digest with `Get-FileHash .\windows-space-cleanup-v0.1.0-rc.1.zip -Algorithm SHA256`. Extract the ZIP and run the following commands in the folder containing SKILL.md. Use Windows and CPython 3.10 or later. Runtime commands use the standard library.

@@ -99,22 +99,22 @@ def quarantine(group, cfg, token=None, details=False, processes=None):
     )
     if not dest.exists():
         mg.private_directory(dest)
-    folder = dest / uuid.uuid4().hex
-    mg.private_directory(folder)
     entries = []
     # No originals are removed until every payload and the durable receipt are verified.
-    for i, (name, key) in enumerate(sorted(items.items())):
+    for name, key in sorted(items.items()):
         p = Path(name)
         mg.validate_name(p)
         mg.require(
             cleanup.identity(p, info["suffix"], at - info["days"] * 86400) == key, "Changed source"
         )
         expected = fingerprint(p)
-        copy_verified(p, folder / f"{i:08d}.bin", expected)
         entries.append([str(p.relative_to(source)), expected])
     receipt = dict(
         version=1, group=group, root=str(source), created=int(time.time()), entries=entries
     )
+    folder = dest / uuid.uuid4().hex
+    mg.private_directory(folder)
+    (folder / "preparing").touch(exist_ok=False)
     with (folder / "batch.json").open("x", encoding="utf8") as f:
         json.dump(receipt, f)
         f.flush()
@@ -124,8 +124,12 @@ def quarantine(group, cfg, token=None, details=False, processes=None):
         f.flush()
         os.fsync(f.fileno())
     mg.require(load(folder, cfg)[0] == receipt, "Receipt mismatch")
+    for i, (rel, expected) in enumerate(entries):
+        copy_verified(source / rel, folder / f"{i:08d}.bin", expected)
+    mg.require(load(folder, cfg)[0] == receipt, "Receipt changed")
     idle(group)
     timestamp(token)
+    (folder / "preparing").rename(folder / "ready")
     moved = 0
     for i, (rel, expected) in enumerate(entries):
         src = source / rel
@@ -144,6 +148,8 @@ def quarantine(group, cfg, token=None, details=False, processes=None):
             moved += 1
         except (OSError, ValueError):
             break
+    if moved == len(entries):
+        (folder / "ready").rename(folder / "complete")
     return dict(
         action="quarantine",
         batch=folder.name,
@@ -180,6 +186,9 @@ def load(folder, cfg):
         and record["entries"],
         "Invalid batch record",
     )
+    mg.require(
+        type(record.get("created")) is int and 0 < record["created"] < 2**35, "Invalid timestamp"
+    )
     group = record["group"]
     root = cleanup.location(group, recovery=True)
     mg.require(
@@ -195,6 +204,15 @@ def load(folder, cfg):
             "Invalid entry",
         )
         rel, expected = entry
+        mg.require(
+            isinstance(expected, list)
+            and len(expected) == 3
+            and type(expected[0]) is int
+            and expected[0] > 0
+            and type(expected[1]) is int
+            and isinstance(expected[2], dict),
+            "Invalid fingerprint",
+        )
         child = Path(rel)
         mg.require(
             not child.anchor
@@ -231,19 +249,47 @@ def batches(cfg):
                 continue
             try:
                 entry, pairs = load(p, cfg)
-                n = sum(mg.present(a) for a, _, _ in pairs)
+                copies = [a for a, _, _ in pairs if mg.present(a)]
+                n = len(copies)
+                mg.require(all(plain(a) and a.is_file() for a in copies), "Unexpected payload")
+                preparing = mg.present(p / "preparing")
+                partial = mg.present(p / "ready")
+                age = max(0, (int(time.time()) - entry["created"]) // 86400)
+                size = sum(a.lstat().st_size for a in copies)
                 rows.append(
                     dict(
                         batch=p.name,
                         group=entry["group"],
                         created=entry.get("created"),
                         remaining=n,
+                        bytes=size,
+                        age_days=age,
+                        status="interrupted"
+                        if preparing
+                        else "empty"
+                        if not n
+                        else "partial"
+                        if partial
+                        else "available",
+                        review=bool(n and age >= cfg["quarantine_review_days"]),
                         total=len(pairs),
                     )
                 )
             except (ValueError, TypeError, KeyError, OSError):
                 rows.append(dict(batch=p.name, status="inspect_manually"))
-    return dict(batches=rows)
+    used = sum(row.get("bytes", 0) for row in rows)
+    limit = cfg["quarantine_warn_mib"] * 1024**2
+    return dict(
+        batches=rows,
+        summary=dict(
+            bytes=used,
+            limit=limit,
+            over_limit=used >= limit,
+            review=sum(bool(r.get("review")) for r in rows),
+            interrupted=sum(r["status"] in ("interrupted", "partial") for r in rows),
+            unknown=sum(r["status"] == "inspect_manually" for r in rows),
+        ),
+    )
 
 
 def original_state(target, expected):
@@ -257,6 +303,34 @@ def original_state(target, expected):
     return "different_or_unverified"
 
 
+def verify(batch, cfg):
+    mg.require(re.fullmatch("[a-f0-9]{32}", batch), "Invalid batch")
+    folder = base(cfg) / batch
+    record, pairs = load(folder, cfg)
+    stats = dict(valid=0, missing=0, damaged=0, matching=0, absent=0, different_or_unverified=0)
+    for payload, target, expected in pairs:
+        try:
+            if not mg.present(payload):
+                stats["missing"] += 1
+            else:
+                stats["valid" if fingerprint(payload) == expected else "damaged"] += 1
+        except (OSError, ValueError):
+            stats["damaged"] += 1
+        stats[original_state(target, expected)] += 1
+    return dict(
+        batch=batch,
+        group=record["group"],
+        **stats,
+        status="review"
+        if stats["missing"]
+        or stats["damaged"]
+        or stats["different_or_unverified"]
+        or mg.present(folder / "preparing")
+        or mg.present(folder / "ready")
+        else "ok",
+    )
+
+
 def manage(action, batch, cfg, token=None):
     mg.require(
         action in ("restore", "purge") and re.fullmatch("[a-f0-9]{32}", batch), "Invalid batch"
@@ -264,6 +338,7 @@ def manage(action, batch, cfg, token=None):
     at = timestamp(token)
     folder = base(cfg) / batch
     record, pairs = load(folder, cfg)
+    mg.require(not mg.present(folder / "preparing"), "Interrupted staging. Use repair.")
     work = []
     conflicts = missing = 0
     states = {}
@@ -288,6 +363,11 @@ def manage(action, batch, cfg, token=None):
         bytes=sum(v[2][0] for v in work),
         risk="high" if action == "purge" else "medium",
     )
+    if action == "restore" and work:
+        result["required_free"] = result["bytes"] + len(work) * 4096 + 1024**2
+        result["enough_space"] = (
+            shutil.disk_usage(Path(record["root"]).anchor).free >= result["required_free"]
+        )
     if action == "purge":
         result.update(
             original_absent=list(states.values()).count("absent"),
@@ -297,6 +377,7 @@ def manage(action, batch, cfg, token=None):
         return dict(result, token=check if work else None, expires=at + cleanup.TTL)
     mg.require(work and token == check and time.time() - at <= cleanup.TTL, "No matching preview")
     if action == "restore":
+        mg.require(result["enough_space"], "Not enough restore space")
         idle(record["group"])
     done = 0
     for payload, target, expected in work:
@@ -323,3 +404,48 @@ def manage(action, batch, cfg, token=None):
         completed=done,
         status="complete" if done == len(work) and not conflicts and not missing else "partial",
     )
+
+
+def repair(batch, cfg, token=None):
+    """Discard only verified redundant staged copies. Never touch originals."""
+    mg.require(re.fullmatch("[a-f0-9]{32}", batch), "Invalid batch")
+    at = timestamp(token)
+    folder = base(cfg) / batch
+    record, pairs = load(folder, cfg)
+    marker = folder / "preparing"
+    mg.require(
+        plain(marker)
+        and marker.is_file()
+        and marker.stat().st_nlink == 1
+        and not mg.present(folder / "complete")
+        and not mg.present(folder / "ready")
+        and not mg.present(folder / "aborted"),
+        "Not an interrupted copy",
+    )
+    copies = []
+    for p, target, expected in pairs:
+        if mg.present(p):
+            mg.require(
+                fingerprint(p) == expected and original_state(target, expected) == "matching",
+                "Changed or missing original or damaged copy. Preserve batch for review.",
+            )
+            copies.append((p, target, expected))
+    binding = [(p.name, mg.file_id(p), mg.file_id(src)) for p, src, _ in copies]
+    key = ticket("repair", at, [batch, cfg, record, binding])
+    result = dict(
+        action="repair",
+        batch=batch,
+        count=len(copies),
+        bytes=sum(v[0] for _, _, v in copies),
+        risk="high",
+        originals_untouched=True,
+    )
+    if token is None:
+        return dict(result, token=key, expires=at + cleanup.TTL)
+    mg.require(key == token and timestamp(token) == at, "Changed repair preview")
+    idle(record["group"])
+    for p, target, expected in copies:
+        mg.require(plain(p) and original_state(target, expected) == "matching", "Changed original")
+        mg.remove_verified(p, expected)
+    marker.rename(folder / "aborted")
+    return dict(result, status="complete", removed=len(copies))

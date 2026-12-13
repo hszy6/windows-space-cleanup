@@ -7,6 +7,14 @@ description: 在 Windows 10/11 盘点 C 盘与用户空间、分析历史趋势�
 
 在 Windows 上使用 CPython 3.10+，可选 Codex 自带解释器。以下命令相对本 Skill 根目录。不要因找不到解释器自动安装依赖、改执行策略或使用管理员权限。按用户语言回复，不上传扫描报告、用户名、聊天内容、文件名或令牌。
 
+## 稳定性、诊断与中断恢复
+
+出现异常、检查任务状态或需要性能调优时先读 [诊断与恢复](docs/stability.md)。运行 `python -B scripts/space.py doctor` 只读诊断。operations 查看变更记录，batches 核对隔离区占用、到期和中断，verify BATCH 复核完整性。达到容量或日期阈值只提醒，不自动清理。遇到写锁冲突请等待其他任务结束。
+
+隔离复制中断仅可按条件预览 repair BATCH，清除冗余副本须单独获得授权。部分原件已移除时优先核对 restore。迁移切换前中断可用 resume SOURCE DESTINATION 预览按文件续传，明确授权后再用同一命令追加 --apply TOKEN。原路径消失时核对 recover。校验失败保留现场。
+
+仅需总量时可用 scan --quick。scan 和 report 可添加 --progress、--workers 2 和 --cancel-file 路径。仅在用户同意写入本地索引时用 --incremental，并明确说明是估算。不可将增量结果作为删除或迁移依据。
+
 ## 先盘点
 
 执行 `python -B scripts/space.py`。仅询问或泛泛要求优化时停在只读预览。需要查找大文件时执行 `python -B scripts/space.py scan --deep --top 15`。仅在需要定位具体文件时添加 `--show-paths`。脚本输出 JSON，单位为字节，用 MiB、GiB 展示。

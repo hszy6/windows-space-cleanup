@@ -10,9 +10,9 @@ from pathlib import Path
 NAME = "windows-space-cleanup"
 FILES = """VERSION SKILL.md README.md README.en.md NOTICE.md CHANGELOG.md SECURITY.md CONTRIBUTING.md
 agents/openai.yaml docs/experience.md docs/insights.md docs/preferences.md docs/preview.svg
-docs/testing.md references/migration.md examples/demo.py
+docs/testing.md docs/stability.md references/migration.md examples/demo.py tools/benchmark.py
 scripts/adapters.py scripts/audit.py scripts/cleanup.py scripts/dashboard.html scripts/duplicates.py
-scripts/migration.py scripts/monitoring.py scripts/preferences.py scripts/report.py scripts/schedule.ps1
+scripts/operations.py scripts/scanning.py scripts/migration.py scripts/monitoring.py scripts/preferences.py scripts/report.py scripts/schedule.ps1
 scripts/sheets.py scripts/space.py scripts/specialists.py scripts/trends.py scripts/vault.py scripts/views.py
 setup_skill.py""".split()
 

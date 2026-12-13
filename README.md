@@ -18,6 +18,18 @@
 | 哪些文件可以处理？ | 按四级风险筛选，预览后隔离，可按批次恢复。重复文件只列出，不自动删除 |
 | 想把数据迁走又担心丢失？ | 先做双份复制和校验，应用验收后再决定是否释放旧副本 |
 
+### 稳定性与性能（main 开发版）
+
+```powershell
+python -B scripts/space.py doctor
+python -B scripts/space.py scan --quick
+python -B scripts/space.py scan --deep --progress --workers 2
+python -B scripts/space.py operations --limit 20
+python -B scripts/space.py batches
+```
+
+用 doctor 核对配置、权限、历史、隔离区和监控。扫描支持 Ctrl+C、取消标记和可选的 --incremental 增量估算。隔离复制中断时先用 verify 检查，再按条件预览 repair。迁移复制中断可用 resume 预览续传。详见[操作日志、中断恢复与性能测试](docs/stability.md)。上述功能未包含在之前的 v0.1.0-rc.1 中。
+
 ### 目录树与清理前后对比
 
 ```powershell

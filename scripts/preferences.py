@@ -7,6 +7,8 @@ from pathlib import Path
 from audit import fixed, plain
 
 LIMITS = {
+    "quarantine_warn_mib": (1, 1048576, 5120),
+    "quarantine_review_days": (1, 3650, 30),
     "retention_days": (30, 3650, 30),
     "stale_days": (1, 3650, 90),
     "warn_free": (1, 50, 10),

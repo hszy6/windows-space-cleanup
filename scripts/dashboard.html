@@ -101,6 +101,7 @@ body.dark{color-scheme:dark;--paper:#101b21;--ink:#ebf4f5;--dim:#abc0c9;--line:#
 <noscript>此离线报告需要启用浏览器本地 JavaScript 才能显示图表。</noscript>
 <div class="title between"><div><h1>磁盘空间报告</h1><p id="date"></p></div><span class="tag" id="privacy"></span></div>
 <div class="disks" id="disks"></div>
+<section class="card full" id="health" hidden></section>
 <section id="changePanel" class="card full" hidden></section>
 <section id="mapPanel" class="card full" hidden>
 <div class="between"><div><h2>空间矩形树图</h2><p id="crumb" aria-live="polite"></p></div><div class="right"><button id="homeMap">根目录</button><button id="upMap">返回上级</button></div></div>
@@ -279,6 +280,13 @@ function setTheme(){
 }
 setTheme();
 $("theme").onclick=()=>{dark=!dark;setTheme()};
+if(data.quarantine||data.performance){
+ const q=data.quarantine,p=data.performance,lines=[];
+ if(q)lines.push(q.unavailable?"隔离区不可用，请运行 doctor":'隔离区已统计 '+size(q.bytes)+' / 提醒线 '+size(q.limit)+(q.over_limit?' · 已达提醒线':'')+' · 到期复核 '+num(q.review)+' 批 · 中断 '+num(q.interrupted)+' 批 · 未知 '+num(q.unknown)+' 批');
+ if(p)lines.push('遍历 '+num(p.entries)+' 项 · '+num(p.workers)+' 个工作线程'+(p.incremental?' · 增量估算，复用 '+num(p.reused)+' 项。精确核对请重新完整扫描。':''));
+ $("health").hidden=false;
+ $("health").innerHTML='<h2>隔离与扫描状态</h2>'+lines.map(s=>'<p>'+esc(s)+'</p>').join("");
+}
 if(data.comparison){
  const c=data.comparison, stamp=t=>new Date(t*1000).toLocaleString("zh-CN");
  $("changePanel").hidden=false;

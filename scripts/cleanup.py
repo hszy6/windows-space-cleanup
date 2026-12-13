@@ -136,7 +136,10 @@ def snapshot(group, at, cfg=None, processes=None):
     except (OSError, subprocess.SubprocessError):
         return items, dict(info, reason="cannot_check_application")
     pending = [root]
+    from scanning import poll
+
     while pending:
+        poll()
         current = pending.pop()
         try:
             if not plain(current):

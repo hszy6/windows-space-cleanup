@@ -87,6 +87,9 @@ extra.riskFilter.onchange();
 assert.equal(extra.count.textContent,"2 / 3 项");
 extra.reset.onclick();
 assert.equal(extra.count.textContent,"3 / 3 项");
+const health=run({...input,quarantine:{bytes:90,limit:50,over_limit:true,review:4,interrupted:2,unknown:0},performance:{entries:45,workers:2,incremental:true,reused:24}});
+assert.match(health.health.innerHTML,/已达提醒线/);
+assert.match(health.health.innerHTML,/复用 24 项/);
 const tree=run({...input,tree:{files:4,skipped:1,rows:[
  {name:"Root",parent:-1,size:100,own:3,other:1},
  {name:"<img>",parent:0,size:96,own:96,other:0}

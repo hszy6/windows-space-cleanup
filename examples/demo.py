@@ -150,6 +150,12 @@ def sample():
             ),
         ],
     )
+    data["quarantine"] = dict(
+        bytes=6 * GIB, limit=5 * GIB, over_limit=True, review=2, interrupted=0, unknown=0
+    )
+    data["performance"] = dict(
+        entries=7412, files=7260, workers=2, incremental=True, reused=4900, seconds=2.7
+    )
     return data
 
 

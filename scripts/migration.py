@@ -195,15 +195,29 @@ def signature(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def copy_tree(src, dst, files):
-    private_directory(dst)
+def copy_tree(src, dst, files, existing=None, staging=None):
+    if existing is None:
+        private_directory(dst)
+        existing = {}
     for rel, info in files.items():
+        if rel in existing:
+            continue
         source, target = src / rel, dst / rel
+        require(plain(target.parent), "Target parent changed")
         require(plain(source), "Source changed")
         if info is None:
             target.mkdir()
-        elif not ctypes.windll.kernel32.CopyFileW(str(source), str(target), True):
-            raise ctypes.WinError()
+        else:
+            # Partial files from a power loss stay outside the two verified trees.
+            next_file = target
+            if staging is not None:
+                require(plain(staging), "Unexpected staging directory")
+                next_file = staging / ("unfinished-" + uuid.uuid4().hex + ".part")
+            if not ctypes.windll.kernel32.CopyFileW(str(source), str(next_file), True):
+                raise ctypes.WinError()
+            if staging is not None:
+                require(plain(target.parent) and plain(next_file), "Target changed during copy")
+                next_file.rename(target)
     require(manifest(dst) == files, "Copy failed verification. Source retained.")
 
 
@@ -301,6 +315,7 @@ class Migration:
         self.state = self.dst.with_name(self.dst.name + ".wsc-state")
         self.backup = self.state / "backup"
         self.record = self.state / "receipt.json"
+        self.checkpoint = self.state / "copy-v1.json"
         require(
             not self.src.is_relative_to(self.state)
             and not self.dst.is_relative_to(self.old)
@@ -347,10 +362,55 @@ class Migration:
         )
         return data
 
-    def move(self, files):
-        private_directory(self.state)
-        copy_tree(self.src, self.backup, files)
-        copy_tree(self.src, self.dst, files)
+    def checkpoint_data(self, files):
+        return dict(
+            paths=[str(self.src), str(self.dst)],
+            source=file_id(self.src),
+            state=file_id(self.state),
+            backup=file_id(self.backup),
+            dest=file_id(self.dst),
+            hash=signature(files),
+        )
+
+    def resume_data(self, files):
+        require(
+            not present(self.old)
+            and plain(self.checkpoint)
+            and self.checkpoint.stat().st_size < 16384,
+            "No safe checkpoint",
+        )
+        data = json.loads(self.checkpoint.read_text(encoding="utf8"))
+        require(data == self.checkpoint_data(files), "Changed checkpoint or source")
+        existing = []
+        for root in (self.backup, self.dst):
+            found = manifest(root)
+            require(
+                all(k in files and files[k] == v for k, v in found.items()),
+                "Unexpected or changed partial copy",
+            )
+            existing.append(found)
+        if present(self.record):
+            require(
+                all(d == files for d in existing) and self.load()["hash"] == signature(files),
+                "Invalid finished copy",
+            )
+        if present(self.pending):
+            require(present(self.record), "Unexpected staging link")
+            check_link(self.pending, self.dst)
+        return existing
+
+    def move(self, files, existing=None):
+        if existing is None:
+            private_directory(self.state)
+            private_directory(self.backup)
+            private_directory(self.dst)
+            with self.checkpoint.open("x", encoding="utf8") as f:
+                json.dump(self.checkpoint_data(files), f)
+                f.flush()
+                os.fsync(f.fileno())
+            existing = [{}, {}]
+        copy_tree(self.src, self.backup, files, existing[0], self.state)
+        copy_tree(self.src, self.dst, files, existing[1], self.state)
         data = dict(
             paths=[str(self.src), str(self.dst)],
             source_id=file_id(self.src),
@@ -358,16 +418,25 @@ class Migration:
             backup_id=file_id(self.backup),
             hash=signature(files),
         )
-        with self.record.open("x", encoding="utf-8") as f:
-            json.dump(data, f)
-            f.flush()
-            os.fsync(f.fileno())
+        if present(self.record):
+            require(self.load() == data, "Changed receipt")
+        else:
+            with self.record.open("x", encoding="utf-8") as f:
+                json.dump(data, f)
+                f.flush()
+                os.fsync(f.fileno())
         self.idle()
         require(manifest(self.src) == files, "Source changed. Copies retained, no switch.")
-        _winapi.CreateJunction(str(self.dst), str(self.pending))
+        if not present(self.pending):
+            _winapi.CreateJunction(str(self.dst), str(self.pending))
         check_link(self.pending, self.dst)
         self.idle()
+        require(
+            manifest(self.backup) == files and manifest(self.dst) == files,
+            "Copies changed before switch",
+        )
         swap(self.src, self.pending, self.old)
+        self.checkpoint.rename(self.state / "copied-v1.json")
         check_link(self.src, self.dst)
         require(
             manifest(self.old) == files,
@@ -420,7 +489,12 @@ class Migration:
         self.idle()
         intact = False
         binding = []
-        if action == "move":
+        existing = None
+        if action == "resume":
+            files = manifest(self.src)
+            existing = self.resume_data(files)
+            binding = [self.checkpoint_data(files), [signature(d) for d in existing]]
+        elif action == "move":
             require(
                 not any(present(p) for p in (self.old, self.pending, self.dst, self.state)),
                 "Existing target, backup or staging path. No overwrite.",
@@ -480,8 +554,14 @@ class Migration:
         if not token:
             at = int(time.time())
         plan = self.report(action, files, at, binding)
-        if action == "move":
-            plan["required_free"] = 2 * plan["bytes"] + 8192 * len(files) + 64 * 1024**2
+        if action in ("move", "resume"):
+            reused = sum(v[0] for part in existing or [] for v in part.values() if v)
+            plan["verified_existing_bytes"] = reused
+            if action == "resume":
+                plan["retained_partial_files"] = sum(
+                    1 for _ in self.state.glob("unfinished-*.part")
+                )
+            plan["required_free"] = 2 * plan["bytes"] - reused + 8192 * len(files) + 64 * 1024**2
             require(
                 shutil.disk_usage(self.dst.parent).free >= plan["required_free"],
                 "Insufficient space for destination and backup",
@@ -503,8 +583,8 @@ class Migration:
         require(plan.pop("token") == token, "Preview changed. No changes.")
         plan["free_before"] = shutil.disk_usage(self.src.parent).free
         self.idle()
-        if action == "move":
-            self.move(files)
+        if action in ("move", "resume"):
+            self.move(files, existing)
         elif action == "release":
             self.release(original)
         elif action == "rollback":

@@ -115,7 +115,10 @@ def projects(roots, exclude, stale_days, show_paths=False, now=None):
     latest = {}
     skipped = errors = 0
     incomplete = set()
+    from scanning import poll
+
     while pending:
+        poll()
         current, owner = pending.pop()
         files = {}
         dirs = []

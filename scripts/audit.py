@@ -25,6 +25,7 @@ def plain(path):
 
 
 def measure(path, top=0, show_names=False, exclude=(), tree=False):
+    import scanning
     from preferences import excluded
 
     if excluded(path, exclude):
@@ -67,22 +68,16 @@ def measure(path, top=0, show_names=False, exclude=(), tree=False):
         direct = 0
         try:
             with os.scandir(current) as entries:
-                for e in entries:
+                for e, s in scanning.entries(entries, exclude, result, BLOCK):
                     try:
-                        if exclude and excluded(Path(e.path), exclude):
-                            result["excluded"] = result.get("excluded", 0) + 1
+                        if s is None:
+                            result["errors"] += 1
                             continue
-                        s = e.stat(follow_symlinks=False)
                         if s.st_file_attributes & BLOCK:
                             result["links"] += 1
                         elif stat.S_ISDIR(s.st_mode):
                             pending.append((e.path, group or e.name, None))
                         elif stat.S_ISREG(s.st_mode):
-                            # DirEntry on Windows can report zero for inode and link count.
-                            s = os.stat(e.path, follow_symlinks=False)
-                            if s.st_file_attributes & BLOCK:
-                                result["links"] += 1
-                                continue
                             if s.st_nlink > 1 and s.st_ino:
                                 key = (s.st_dev, s.st_ino)
                                 if key in seen:
@@ -180,8 +175,12 @@ def inventory(paths, exclude=()):
     groups = {}
     for label, path in paths.items():
         groups.setdefault(path, []).append(label)
-    rows = []
-    for path, labels in groups.items():
+    from concurrent.futures import ThreadPoolExecutor
+
+    import scanning
+
+    def one(item):
+        path, labels = item
         # An invalid application override must never widen the audit to a whole drive.
         if path.anchor and path == Path(path.anchor):
             row = dict(path=str(path), status="root_excluded", labels=labels, drive=path.drive)
@@ -223,5 +222,16 @@ def inventory(paths, exclude=()):
             row["review"] = "consider_relocation" if path.drive.upper() == "C:" else "off_c"
         else:
             row["review"] = "inspect_cache_in_app"
-        rows.append(row)
+        return row
+
+    task = scanning.active
+    if task and task.workers > 1:
+        with ThreadPoolExecutor(max_workers=task.workers) as pool:
+            try:
+                rows = list(pool.map(one, groups.items()))
+            except BaseException:
+                task.stopped.set()
+                raise
+    else:
+        rows = list(map(one, groups.items()))
     return sorted(rows, key=lambda row: -row.get("bytes", -1))

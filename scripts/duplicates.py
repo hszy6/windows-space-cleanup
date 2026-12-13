@@ -6,6 +6,7 @@ import stat
 from collections import defaultdict
 from pathlib import Path
 
+import scanning
 from audit import BLOCK, plain
 from preferences import excluded, protected
 
@@ -41,6 +42,7 @@ def hash_file(path, identity, sample):
                 h.update(handle.read())
         else:
             for block in iter(lambda: handle.read(CHUNK), b""):
+                scanning.poll()
                 h.update(block)
     if not valid(path, identity):
         raise OSError("File changed")
@@ -74,6 +76,7 @@ def find(roots, minimum=CHUNK, limit=20, show_paths=False, exclude=()):
     seen = set()
     pending = list(selected)
     while pending:
+        scanning.poll()
         folder = pending.pop()
         try:
             if not plain(folder):
@@ -107,6 +110,7 @@ def find(roots, minimum=CHUNK, limit=20, show_paths=False, exclude=()):
         for group in groups:
             by_hash = defaultdict(list)
             for path, key in group:
+                scanning.poll()
                 try:
                     digest = hash_file(path, key, sample)
                     by_hash[digest].append((path, key))

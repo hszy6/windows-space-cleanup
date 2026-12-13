@@ -5,13 +5,12 @@ import ctypes
 import json
 import os
 import shutil
+import sys
 import winreg
 from pathlib import Path
 
 # The scheduler starts Python in isolated mode without the script directory.
 if __name__ == "__main__":
-    import sys
-
     if sys.flags.isolated:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -137,10 +136,9 @@ def drives():
 
 def main():
     import cleanup
+    import operations
     import preferences
-    import specialists
-    import vault
-    from migration import Migration
+    import scanning
 
     parser = argparse.ArgumentParser(description="Windows space audit, cleanup and migration")
     parser.add_argument("--delete-approved-temp", help="Apply an approved top-level Temp preview")
@@ -150,12 +148,37 @@ def main():
     actions = parser.add_subparsers(dest="action")
     settings = actions.add_parser("config")
     settings.add_argument("operation", choices=("init", "show"))
-    actions.add_parser("batches")
-    for verb in ("restore", "purge"):
+    actions.add_parser("batches", help="List quarantine capacity, age and interrupted batches")
+    actions.add_parser("doctor", help="Read-only environment and state diagnostics")
+    actions.add_parser(
+        "verify", help="Verify quarantine and original content without changes"
+    ).add_argument("batch")
+    operations_parser = actions.add_parser("operations", help="Show recent data change attempts")
+    operations_parser.add_argument(
+        "--limit", type=int, default=50, choices=range(1, 501), metavar="1-500"
+    )
+    for verb in ("restore", "purge", "repair"):
         cmd = actions.add_parser(verb)
         cmd.add_argument("batch")
         cmd.add_argument("--apply", metavar="TOKEN")
     common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--progress", action="store_true", help="Stream counters as JSON to stderr")
+    common.add_argument("--cancel-file", type=Path, help="Cancel when this local marker exists")
+    common.add_argument(
+        "--workers",
+        type=int,
+        choices=range(1, 5),
+        default=1,
+        help="Concurrent software inventories (default 1)",
+    )
+    common.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Save metadata fingerprints for estimated repeat scans",
+    )
+    common.add_argument(
+        "--quick", action="store_true", help="Disk summary only, skip software inventories"
+    )
     common.add_argument("--deep", action="store_true", help="Scan the current user profile once")
     common.add_argument("--top", type=int, choices=range(1, 101), metavar="1-100", default=None)
     common.add_argument(
@@ -217,18 +240,28 @@ def main():
     )
     clean.add_argument("--details", action="store_true")
     clean.add_argument("--apply", metavar="TOKEN")
-    for verb in ("move", "rollback", "release", "recover"):
+    for verb in ("move", "rollback", "release", "recover", "resume"):
         action = actions.add_parser(verb)
         action.add_argument("source", type=Path)
         action.add_argument("destination", type=Path)
         action.add_argument("--apply", metavar="TOKEN")
     args = parser.parse_args()
+    if getattr(args, "cancel_file", None):
+        args.cancel_file = preferences.valid_path(str(args.cancel_file.absolute()))
+        if not plain(args.cancel_file.parent):
+            parser.error("Choose a local cancellation marker under a regular folder")
     if args.delete_approved_temp is not None and args.action:
         parser.error("Only one action per invocation")
     if args.action == "monitor" and args.operation in ("status", "pause", "uninstall"):
         import monitoring
 
         print(json.dumps(monitoring.schedule(args)))
+        return
+    if args.action == "doctor":
+        print(json.dumps(operations.doctor(args.config)))
+        return
+    if args.action == "operations":
+        print(json.dumps(dict(operations=operations.history(args.limit))))
         return
     cfg = preferences.load(args.config, init=args.action == "config" and args.operation == "init")
     if args.action == "config":
@@ -239,7 +272,7 @@ def main():
             setattr(args, key, cfg[key])
     if not 1 <= args.stale_days <= 3650:
         parser.error("--stale-days must be between 1 and 3650")
-    exclude = [*cfg["exclude"], cfg["quarantine_dir"]]
+    exclude = [*cfg["exclude"], cfg["quarantine_dir"], str(operations.home())]
     if getattr(args, "min_mib", 1) < 1:
         parser.error("--min-mib must be at least 1")
     if args.action == "report" and (
@@ -248,6 +281,53 @@ def main():
         or not args.output.parent.is_dir()
     ):
         parser.error("Choose a new HTML, CSV or XLSX file in an existing directory")
+    if getattr(args, "quick", False) and (
+        args.deep
+        or args.projects
+        or args.ai
+        or args.duplicates
+        or args.incremental
+        or args.record
+        or getattr(args, "tree", None)
+        or getattr(args, "compare", None)
+    ):
+        parser.error("Quick summary cannot be combined with detailed scans or recording")
+    if getattr(args, "incremental", False) and args.record:
+        parser.error("Use a fresh scan for recorded history")
+    if getattr(args, "apply", None) is not None or args.delete_approved_temp is not None:
+        action = args.action or "permanent"
+        if action == "clean":
+            action = "permanent" if args.permanent else "quarantine"
+        with operations.transaction(action, getattr(args, "group", None)) as result:
+            report = dispatch(args, cfg, exclude, parser)
+            result.update(report)
+    elif args.action == "monitor" and args.operation == "run":
+        with operations.exclusive():
+            report = dispatch(args, cfg, exclude, parser)
+    elif args.action in ("scan", "report"):
+        from contextlib import nullcontext
+
+        with operations.exclusive() if args.incremental or args.record else nullcontext():
+            with scanning.session(
+                progress=args.progress,
+                cancel_file=args.cancel_file,
+                incremental=args.incremental,
+                workers=args.workers,
+            ):
+                report = dispatch(args, cfg, exclude, parser)
+    else:
+        report = dispatch(args, cfg, exclude, parser)
+    print(json.dumps(report, ensure_ascii=True))
+
+
+def dispatch(args, cfg, exclude, parser):
+    import cleanup
+    import preferences
+    import scanning
+    import specialists
+    import vault
+    from migration import Migration
+
     if args.delete_approved_temp is not None:
         report = cleanup.clean("temp", args.delete_approved_temp, cfg)
     elif args.action == "monitor" and args.operation != "run":
@@ -271,9 +351,13 @@ def main():
             report["risk"] = "medium" if args.group in ("dumps", "temp-tree") else "low"
     elif args.action == "batches":
         report = vault.batches(cfg)
+    elif args.action == "verify":
+        report = vault.verify(args.batch, cfg)
+    elif args.action == "repair":
+        report = vault.repair(args.batch, cfg, args.apply)
     elif args.action in ("restore", "purge"):
         report = vault.manage(args.action, args.batch, cfg, args.apply)
-    elif args.action in ("move", "rollback", "release", "recover"):
+    elif args.action in ("move", "rollback", "release", "recover", "resume"):
         migration = Migration(args.source, args.destination)
         for path in (
             migration.src,
@@ -288,7 +372,8 @@ def main():
         report = migration.run(args.action, args.apply)
         report["risk"] = "high"
     else:
-        folders = inventory(locations(exclude), exclude=exclude)
+        quick = getattr(args, "quick", False)
+        folders = [] if quick else inventory(locations(exclude), exclude=exclude)
         for folder in folders:
             folder.update(describe(folder["labels"]))
             folder["risk"] = specialists.risk(folder)
@@ -304,7 +389,7 @@ def main():
                 folder["review"] = "app_specific_only"
         processes = {}
         plans = {}
-        for group in cleanup.ALL:
+        for group in [] if quick else cleanup.ALL:
             plan = cleanup.preview(group, cfg=cfg, processes=processes)
             # A scan never supplies an actionable permanent deletion token.
             plan.pop("token", None)
@@ -316,22 +401,27 @@ def main():
         report = dict(
             drives=dict(drives()),
             folders=folders,
-            temp_preview=plans["temp"],
+            temp_preview=plans.get("temp", {}),
             cleanup=plans,
             units="logical_bytes",
         )
         if args.action == "snapshot":
             from views import snapshot
 
-            print(json.dumps(snapshot(report, args.output)))
-            return
+            return snapshot(report, args.output)
+        if scanning.active:
+            report["performance"] = scanning.active.stats
+        if not quick:
+            try:
+                report["quarantine"] = vault.batches(cfg)["summary"]
+            except (OSError, ValueError):
+                report["quarantine"] = dict(unavailable=True)
         if args.action == "monitor":
             import monitoring
 
-            print(json.dumps(monitoring.run(report, cfg, args.backup_reminder)))
-            return
+            return monitoring.run(report, cfg, args.backup_reminder)
         project_roots = getattr(args, "projects", None) or cfg["projects"]
-        if project_roots:
+        if project_roots and not quick:
             report["projects"] = specialists.projects(
                 project_roots, exclude, args.stale_days, getattr(args, "show_paths", False)
             )
@@ -370,6 +460,7 @@ def main():
             )
         from trends import history
 
+        scanning.poll()
         report["history"] = history(
             report,
             getattr(args, "record", False),
@@ -380,15 +471,19 @@ def main():
             from report import export
 
             report = export(report, args.output, args.show_paths)
-    print(json.dumps(report, ensure_ascii=True))
+    return report
 
 
 if __name__ == "__main__":
     import subprocess
-    import sys
 
     try:
         main()
+    except KeyboardInterrupt:
+        print(
+            json.dumps(dict(status="cancelled", inspect_paths_before_retry=True)), file=sys.stderr
+        )
+        sys.exit(130)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print(
             json.dumps(dict(error=str(exc), status="stopped", inspect_paths_before_retry=True)),

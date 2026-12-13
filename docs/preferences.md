@@ -29,6 +29,8 @@ python -B scripts/space.py --config D:\settings.json config show
 | projects | [] | 默认扫描的本地项目目录。命令行的多个 --projects 会替换这份列表 |
 | exclude | [] | 排除本地路径及下级内容。迁移路径与排除项重叠时停止 |
 | quarantine_dir | %LOCALAPPDATA%\WindowsSpaceCleanup-Quarantine | 使用专用的本地 NTFS 目录，父目录须已存在。切换配置不会搬迁历史批次 |
+| quarantine_warn_mib | 5120 | 隔离区提醒线，范围 1 至 1048576 MiB |
+| quarantine_review_days | 30 | 提醒复核隔离副本，范围 1 至 3650 天 |
 | retention_days | 30 | 创建和修改均超过多少天才能入选，范围 30 至 3650。不会自动清空隔离区 |
 | stale_days | 90 | 建议复核项目的天数，范围 1 至 3650 |
 | warn_free | 10 | 剩余空间警戒百分比，范围 1 至 50 |

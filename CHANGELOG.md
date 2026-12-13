@@ -1,5 +1,14 @@
 # 版本记录 / Changelog
 
+## v0.2.0 · 开发中 / Unreleased
+
+- 增加 doctor、operations、verify、repair 和按文件继续迁移的 resume。
+- 增加隔离区容量和到期提醒、写入互斥与中断批次识别。
+- 扫描支持快速概览、进度、取消、受控并行和可选的增量索引。
+- 增加真实 NTFS 文件规模基准测试，将 Python 脚本行覆盖率门槛提高至 90%。
+
+See the [stability guide](docs/stability.md). No change to licensing.
+
 ## v0.1.0-rc.1
 
 首个公开预览版。尚未采用开源许可证，详见 [NOTICE](NOTICE.md)。

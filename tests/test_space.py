@@ -329,7 +329,9 @@ class Move(Fixture):
     def test_actual_cli(self):
         def cli(*args):
             command = [sys.executable, "-B", str(SCRIPTS / "space.py"), *map(str, args)]
-            return json.loads(subprocess.check_output(command))
+            return json.loads(
+                subprocess.check_output(command, env={**os.environ, "LOCALAPPDATA": str(self.base)})
+            )
 
         for verb in ("move", "release", "rollback"):
             args = (verb, self.src, self.dst)

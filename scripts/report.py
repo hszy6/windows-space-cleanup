@@ -43,6 +43,15 @@ def public_data(report, show_paths=False):
     )
     from views import public_tree
 
+    for key, fields in (
+        (
+            "quarantine",
+            ("bytes", "limit", "over_limit", "review", "interrupted", "unknown", "unavailable"),
+        ),
+        ("performance", ("entries", "files", "seconds", "workers", "reused", "incremental")),
+    ):
+        if key in report:
+            result[key] = {k: report[key][k] for k in fields if k in report[key]}
     if "tree" in report:
         result["tree"] = public_tree(report["tree"], show_paths)
     if "comparison" in report:

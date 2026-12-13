@@ -13,7 +13,7 @@ python -m pip install ruff==0.17.7 coverage==7.10.7
 ruff check scripts tests tools examples setup_skill.py --select E4,E7,E9,F,I,B --target-version py310
 ruff format --check scripts tests tools examples setup_skill.py --line-length 100 --target-version py310
 python -B -m coverage run --source scripts -m unittest discover -s tests -v
-python -m coverage report --fail-under=80
+python -m coverage report --precision=2 --fail-under=90
 python -B tools/package_skill.py --output dist
 python -B tools/check_bundle.py dist
 ```
