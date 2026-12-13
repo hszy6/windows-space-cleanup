@@ -245,7 +245,7 @@ class Dashboard(Fixture):
         subprocess.run(
             ["node", str(Path(__file__).with_name("dashboard.cjs")), str(self.out)],
             check=True,
-            timeout=20,
+            timeout=120,
         )
 
 

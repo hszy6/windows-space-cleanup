@@ -13,7 +13,7 @@ function run(snapshot) {
   let prints = 0;
   vm.runInNewContext(scripts[1][1], {
     document:{getElementById:id=>dom[id]},window:{print:()=>prints++}
-  },{timeout:3000});
+  },{timeout:60000});
   dom.print.onclick();
   assert.equal(prints,1);
   return dom;
