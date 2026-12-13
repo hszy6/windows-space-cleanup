@@ -57,3 +57,21 @@ assert.match(d.volume.innerHTML,/D:/);
 const empty = run({...input,disks:[],rows:[],profile:null,cleanup:[]});
 assert.equal(empty.empty.hidden,false);
 assert.match(empty.clean.innerHTML,/暂无/);
+const day = 86400;
+const volume = {
+  reserve: 10, alerts:["low_free"], rate: 8, delta: 33, days_to_reserve:null,
+  points:[{time:day,free:41},{time:4*day,free:8}],
+  changes:[{app:"<img>",kind:"缓存",delta:21}]
+};
+const insights=run({...input, history:{days:30,free_percent:10,recorded:true,volumes:{
+ "C:":volume,"D:":{...volume,alerts:[],points:[{time:day,free:77}]}
+}},duplicates:{roots:1,minimum:1,group_count:1,extra_bytes:42,errors:0,hardlinks:1,
+ skipped:0,hashed:2,groups:[{size:42,count:2,drives:["C:"],paths:["<img>"],extra_bytes:42}]}});
+assert.match(insights.trendPanel.innerHTML,/polyline/);
+assert.doesNotMatch(insights.trendPanel.innerHTML,/NaN|Infinity|<img>/);
+assert.match(insights.signals.innerHTML,/警戒线/);
+assert.match(insights.dupes.innerHTML,/42 B/);
+assert.doesNotMatch(insights.dupes.innerHTML,/<img>/);
+insights.trendDisk.value="D:";
+insights.trendDisk.onchange();
+assert.match(insights.trendPanel.innerHTML,/本次读数/);

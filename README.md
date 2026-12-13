@@ -1,12 +1,34 @@
 # Windows C 盘空间助手
 
-一个面向 Windows 10 / 11 的 Codex Skill。先找出空间用在哪里，再选择清理旧文件或迁移长期增长的数据。默认只读，无需管理员权限。脚本只依赖 CPython 3.10+ 标准库。
+[![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
+[下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
+
+**找出空间用在哪里，追踪增长，核对重复文件。** 适用于 Windows 10 / 11 的 Codex Skill，也可通过命令行使用。扫描默认只读，离线 HTML 报告可以搜索、筛选和打印。脚本只依赖 CPython 3.10+ 标准库。
+
+![磁盘趋势、增长目录和重复文件报告示意图，全部为模拟数据](docs/preview.svg)
+
+| 想解决的问题 | 可以这样做 |
+| --- | --- |
+| C 盘为什么一直变小？ | 分日记录容量，查看用量增速、目录变化和预计触及警戒线的时间 |
+| 两个资料夹里是否有相同文件？ | 指定目录对比内容，先按文件大小和首尾采样筛选，再完整计算 SHA256 |
+| 哪些文件可以处理？ | 查看候选预览，按批次确认清理。重复文件只列出，不自动删除 |
+| 想把数据迁走又担心丢失？ | 先做双份复制和校验，应用验收后再决定是否释放旧副本 |
+
+### 先看示例
+
+在项目根目录执行下列命令，用浏览器打开生成的文件。示例使用八天模拟数据，不扫描你的磁盘或写入历史。
+
+```powershell
+python -B examples/demo.py demo.html
+```
 
 ## 安装与调用
 
 从 GitHub 的 **Code → Download ZIP** 下载并解压。把包含 `SKILL.md` 的文件夹改名为 `windows-space-cleanup`，放到 `%USERPROFILE%\.codex\skills\`。如果设置了 `CODEX_HOME`，请放到其 `skills` 子目录。重新打开 Codex 后可使用以下提示。
 
 ```text
+$windows-space-cleanup 记录今天的磁盘快照，生成最近 30 天的空间趋势与预警报告。
+$windows-space-cleanup 核对 D:\资料 和 D:\归档 里至少 10 MiB 的重复文件，只统计不删除。
 $windows-space-cleanup 生成一份可筛选的离线 HTML 磁盘空间报告，隐藏私人路径。
 $windows-space-cleanup 深度检查 C 盘，告诉我哪些文件占用最大，先不改动。
 $windows-space-cleanup 预览旧临时文件和崩溃转储，分组列出数量与大小。
@@ -42,6 +64,23 @@ python -B scripts/space.py report --deep --top 15 --output "空间报告.html"
 - 查看各固定盘已用比例、可用空间和目录排行。在明细中搜索软件，按盘符、类别筛选，按大小或名称排序。打印按钮可调用浏览器打印或另存 PDF。
 - 排行排除已纳入上级的子目录，明细仍保留这些项目。清理预览避免重复计算 Temp 顶层与递归结果。无法访问的目录显示为未统计。
 - 默认隐藏完整路径、私人文件名和自定义目录名。附加 `--show-paths` 会把路径写入文件，适合仅在本机定位。两种模式均不导出清理令牌，报告没有执行操作的按钮。应用名称、盘符和容量仍然可见，分享前请复核。
+
+### 查看增长趋势与重复文件
+
+```powershell
+# 按需在不同日期记录。每天保留最近一次，普通扫描不会写入历史
+python -B scripts/space.py scan --record
+
+# 读取历史并加入当前观测，按可用空间 15% 的警戒线生成报告
+python -B scripts/space.py report --days 30 --warn-free 15 --output trend.html
+
+# 使用实际存在的本地目录替换示例。两个目录会一起比较
+python -B scripts/space.py report --duplicates "D:\资料" --duplicates "D:\归档" --min-mib 10 --top 20 --output duplicates.html
+```
+
+`scan` 和 `report` 可组合使用以上选项。仅加 `--record` 时保存历史，最多保留 90 个本地自然日。没有后台服务，预警随命令运行。首次记录无法显示过去趋势。重复文件检测默认隐藏文件名；需要定位具体副本时才加 `--show-paths`。请勿公开含私人路径的报告。原始 scan JSON 仍含本地目录和清理令牌，分享时请使用不带 --show-paths 的 HTML 并复核内容。
+
+[了解预警阈值、预测限制、历史位置和重复检测规则](docs/insights.md)
 
 ### 软件适配范围
 

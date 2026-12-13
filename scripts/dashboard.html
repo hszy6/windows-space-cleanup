@@ -56,6 +56,15 @@ td:nth-child(2),td:nth-child(3){font-size:12px;color:var(--dim)}td:nth-child(3){
 td:last-child{grid-column:1/-1;max-width:none;min-width:0}td code{font-size:11px}
 }
 @media print{body{background:white;font-size:11px}header,.tools,#switch,button{display:none}main{width:100%}.card{padding:11px}.grid,.disks{display:block}.disk,.grid .card,tr{break-inside:avoid}.scroll{overflow:visible}td,th{padding:6px;font-size:10px}td:last-child{min-width:0}.fill,.track,.tag{print-color-adjust:exact}.card{margin-bottom:8px}}
+.timeseries{display:grid;grid-template-columns:1.6fr 1fr;gap:34px;margin:16px 0}
+.figures{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.figures strong{display:block;font-size:clamp(15px,1.6vw,21px);font-weight:650}
+.spark svg{width:100%;display:block}
+.signal{border-left:3px solid #c46d21;padding:8px 12px;background:#fff4e3;color:#7c410b;margin:7px 0}
+#signals{margin:12px 0}.match{border-top:1px solid var(--line);padding-top:10px}
+@media(max-width:850px){.timeseries{grid-template-columns:1fr;gap:18px}}
+@media(max-width:520px){.figures{grid-template-columns:1fr 1fr}.figures small{font-size:12px}}
+@media print{#trendDisk{border:0}.timeseries{grid-template-columns:1fr 1fr}.spark{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -67,12 +76,17 @@ td:last-child{grid-column:1/-1;max-width:none;min-width:0}td code{font-size:11px
 <noscript>此离线报告需要启用浏览器本地 JavaScript 才能显示图表。</noscript>
 <div class="title between"><div><h1>磁盘空间报告</h1><p id="date"></p></div><span class="tag" id="privacy"></span></div>
 <div class="disks" id="disks"></div>
+<section id="trends" class="card full" hidden>
+<div class="between"><div><h2>可用空间趋势</h2><small id="historyNote"></small></div><select id="trendDisk" aria-label="历史磁盘"></select></div>
+<div id="signals"></div><div id="trendPanel"></div>
+</section>
 <div class="grid">
 <section class="card"><div class="between"><h2>目录占用排行</h2><select id="switch" aria-label="排行磁盘"></select></div>
 <div class="bars" id="rank"></div><p class="muted">仅展示已统计的非空目录，最多 8 项。排除重复的子目录。条形长度以本组最大值为基准。</p></section>
 <section class="card"><div class="between"><h2>清理预览</h2><span class="tag good">未执行删除</span></div><div id="clean"></div>
 <div class="note">临时文件的递归结果已包含顶层。预览仅统计超过 30 天的候选文件，操作前请在 Skill 中重新核对。</div></section>
 </div>
+<section id="dupes" class="card full" hidden></section>
 <section class="card full" id="profile" hidden></section>
 <section class="card full">
 <div class="between"><h2>应用与目录明细</h2><span id="count" class="group" aria-live="polite"></span></div>
@@ -110,6 +124,59 @@ $("disks").innerHTML=data.disks.map((d,i)=>{
  const color=used>=90?"#b35223":i%2?"#5569bf":"#007868";
  return '<article class="card disk" style="--tint:'+color+'"><div class="ring"><svg viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="16" fill="none" stroke="#e5eeef" stroke-width="4"/><circle cx="21" cy="21" r="16" fill="none" stroke="'+color+'" stroke-width="4" pathLength="100" stroke-dasharray="'+used+' 100"/></svg><div><b>'+used.toFixed(1)+'%</b><span>已用</span></div></div><div class="values"><h3>'+esc(d.drive)+' 可用空间</h3><div class="big">'+size(d.free)+'</div><div class="legend"><span class="dot">已用 '+size(d.used)+'</span><span>总计 '+size(d.total)+'</span></div></div></article>';
 }).join("")||"<p>未读取到固定磁盘信息。</p>";
+const alerts={
+ low_free:"可用空间已到警戒线，请先核对大文件和备份。",
+ sudden_growth:"短期用量突增，检查最近的下载、安装或导入。",
+ above_baseline:"本期增长明显超过历史基线，请核对增长目录。",
+ reserve_soon:"按近期走势，可能在 30 天内触及警戒线。"
+};
+const when=t=>new Date(t*1000).toLocaleDateString("zh-CN",{month:"2-digit",day:"2-digit"});
+const signed=n=>n===null?"—":(n>0?"+":n<0?"−":"")+size(Math.abs(n));
+function drawHistory(){
+ const letter=$("trendDisk").value, volume=data.history.volumes[letter];
+ if(!volume)return;
+ const points=volume.points, last=points[points.length-1], first=points[0];
+ const vals=points.map(p=>p.free);
+ const padding=Math.max(1024**2,(Math.max(...vals)-Math.min(...vals))*0.12);
+ const lo=Math.max(0,Math.min(...vals)-padding), hi=Math.max(...vals)+padding;
+ const x=t=>8+584*(t-first.time)/Math.max(1,last.time-first.time);
+ const y=v=>10+120*(hi-v)/(hi-lo);
+ const coords=points.map(p=>x(p.time)+","+y(p.free)).join(" ");
+ const markers=points.map(p=>'<circle cx="'+x(p.time)+'" cy="'+y(p.free)+'" r="3" fill="#007868"><title>'+esc(when(p.time))+' · '+size(p.free)+'</title></circle>').join("");
+ const line=volume.reserve>=lo&&volume.reserve<=hi?'<path d="M8 '+y(volume.reserve)+' H592" stroke="#b35223" stroke-dasharray="6 4"/>':"";
+ const chart=points.length>1?'<div class="spark"><svg role="img" aria-label="可用空间折线图" viewBox="0 0 600 145"><path d="M8 10H592M8 70H592M8 130H592" stroke="#dce4e5" stroke-dasharray="3 4"/><polygon points="8,140 '+coords+' 592,140" fill="#d9f4e9" opacity=".7"/>'+line+'<polyline points="'+coords+'" stroke="#007868" stroke-width="3" fill="none" stroke-linejoin="round"/>'+markers+'</svg><div class="between muted"><span>'+esc(when(first.time))+' · '+size(first.free)+'</span><span>'+esc(when(last.time))+' · '+size(last.free)+'</span></div></div>':'<p class="note">目前只有本次读数。分不同日期使用 --record 记录快照后，这里会出现趋势线。</p>';
+ const stats=[["区间用量变化",signed(volume.delta)],["近期用量变化 / 天",signed(volume.rate)],["预计触及警戒线",volume.alerts.includes("low_free")?"已触及":volume.days_to_reserve==null?"暂不估算":num(volume.days_to_reserve)+" 天"]];
+ if(volume.intraday_delta!=null)stats.push(["较今日已存快照",signed(volume.intraday_delta)]);
+ const changes=volume.changes.map(c=>'<div class="clean"><span>'+esc(c.app)+' · '+esc(c.kind)+'</span><b>'+signed(c.delta)+'</b></div>').join("");
+ $("trendPanel").innerHTML='<div class="timeseries"><div><div class="figures">'+stats.map(s=>'<div><small>'+s[0]+'</small><strong>'+s[1]+'</strong></div>').join("")+'</div>'+chart+
+ '<details><summary>查看 '+points.length+' 次读数</summary><ol>'+points.map(p=>'<li><b>'+size(p.free)+'</b>'+esc(new Date(p.time*1000).toLocaleString("zh-CN"))+'</li>').join("")+'</ol></details></div>'+
+ '<div><h3>较上个记录日的目录变化</h3>'+(changes||'<p class="muted">暂无可比的目录变化。</p>')+'<p class="muted lead">仅比较完整且未重复统计的候选目录。目录变化不代表整盘变化的全部原因。</p></div></div>'+
+ '<p class="muted">可用空间警戒线 '+size(volume.reserve)+'（'+data.history.free_percent+'%）。近期速率至少需要 4 个读数、跨越 72 小时。预测仅作参考。</p>';
+}
+if(data.history){
+ const h=data.history;
+ const letters=Object.keys(h.volumes);
+ $("trends").hidden=false;
+ $("trendDisk").innerHTML=options(letters,"");
+ const warnings=letters.flatMap(v=>h.volumes[v].alerts.map(a=>'<p class="signal"><b>'+esc(v)+'</b> '+esc(alerts[a]||"检查容量")+'</p>'));
+ $("signals").innerHTML=warnings.join("")||'<span class="tag">本次未触发预警</span>';
+ $("historyNote").textContent=(h.unavailable?"历史不可用，仅展示当前读数":h.recorded?"已保存今日快照":"本次未保存快照")+" · 最近 "+h.days+" 天 · 按实际采样时间绘制";
+ if(letters.length){
+  $("trendDisk").value=letters.find(v=>h.volumes[v].alerts.length)||letters[0];
+  $("trendDisk").onchange=drawHistory;
+  drawHistory();
+ }else{$("signals").textContent="未获取磁盘读数";}
+}
+if(data.duplicates){
+ const d=data.duplicates;
+ $("dupes").hidden=false;
+ const matches=d.groups.map((m,i)=>'<details class="match"><summary>第 '+(i+1)+' 组 · '+m.count+' 份 × '+size(m.size)+' · 多余副本 '+size(m.extra_bytes)+'</summary><p>所在盘 '+esc(m.drives.join("、"))+'</p>'+(m.paths?'<ol>'+m.paths.map(p=>'<li>'+esc(p)+'</li>').join("")+'</ol>':'<p class="muted">路径已隐藏。需要定位文件时，可在本机用 --show-paths 重新扫描。</p>')+'</details>').join("");
+ $("dupes").innerHTML='<div class="between"><h2>重复文件核对</h2><span class="tag good">仅检测 · 未删除</span></div><div class="figures"><div><small>相同内容</small><strong>'+num(d.group_count)+' 组</strong></div><div><small>多余副本逻辑大小</small><strong>'+size(d.extra_bytes)+'</strong></div><div><small>完整哈希</small><strong>'+num(d.hashed)+' 个文件</strong></div></div>'+
+ '<p>检查 '+num(d.roots)+' 个指定目录中不小于 '+size(d.minimum)+' 的文件。跳过 '+num(d.hardlinks)+' 个硬链接或重复标识、'+num(d.skipped)+' 个特殊项，读取异常 '+num(d.errors)+' 项。</p>'+
+ (matches||'<p class="muted">本次范围内未发现符合条件的重复组。</p>')+
+ '<p class="note">按多余副本逻辑大小排列，显示 '+d.groups.length+' / '+d.group_count+' 组。仅比对主数据流。相同内容可能属于备份或不同项目，不能据此直接删除。</p>';
+}
+
 const volumes=[...new Set([...data.disks,...data.rows].flatMap(r=>[r.drive,r.target]).filter(v=>v&&v!=="—"))].sort();
 $("switch").innerHTML=options(volumes,"全部磁盘");
 $("switch").value=volumes.includes("C:")?"C:":"";

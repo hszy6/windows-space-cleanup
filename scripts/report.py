@@ -80,6 +80,53 @@ def public_data(report, show_paths=False):
                 included=key == "temp",
             )
         )
+    if "history" in report:
+        # Only numeric samples, catalogue labels and fixed alert codes leave the history layer.
+        history = report["history"]
+        h = dict(
+            days=history["days"],
+            free_percent=history["free_percent"],
+            recorded=history["recorded"],
+            unavailable=bool(history.get("error")),
+            volumes={},
+        )
+        for letter, values in history["volumes"].items():
+            h["volumes"][drive(letter)] = {
+                k: values[k]
+                for k in ("reserve", "rate", "delta", "last_delta", "days_to_reserve", "alerts")
+            }
+            h["volumes"][drive(letter)]["intraday_delta"] = values.get("intraday_delta")
+            h["volumes"][drive(letter)].update(
+                points=[dict(time=v["time"], free=v["free"]) for v in values["points"]],
+                changes=[
+                    dict(app=v["app"], kind=v["kind"], delta=v["delta"]) for v in values["changes"]
+                ],
+            )
+        result["history"] = h
+    if "duplicates" in report:
+        d = report["duplicates"]
+        public = {
+            k: d[k]
+            for k in (
+                "minimum",
+                "roots",
+                "eligible",
+                "skipped",
+                "errors",
+                "hardlinks",
+                "hashed",
+                "group_count",
+                "extra_bytes",
+            )
+        }
+        public["groups"] = []
+        for m in d["groups"]:
+            group = {k: m[k] for k in ("size", "count", "extra_bytes")}
+            group["drives"] = [drive(v) for v in m["drives"]]
+            if show_paths:
+                group["paths"] = m.get("paths", [])
+            public["groups"].append(group)
+        result["duplicates"] = public
     if "profile" in report:
         p = report["profile"]
         if "bytes" not in p:
@@ -114,11 +161,13 @@ def public_data(report, show_paths=False):
     return result
 
 
-def export(report, path, show_paths=False):
+def export(report, path, show_paths=False, *, demo=False):
     path = Path(path)
     if path.suffix.lower() != ".html" or ":" in str(path)[len(path.drive) :]:
         raise ValueError("Choose a new .html file without alternate streams")
     data = public_data(report, show_paths)
+    if demo:
+        data["demo"] = True
     template = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
     encoded = (
         json.dumps(data, ensure_ascii=True, separators=(",", ":"))
@@ -127,6 +176,10 @@ def export(report, path, show_paths=False):
         .replace("&", r"\u0026")
     )
     html = template.replace("/*REPORT_DATA*/", encoded)
+    if demo:
+        html = html.replace("<h1>磁盘空间报告</h1>", "<h1>示例报告 · 全部为模拟数据</h1>").replace(
+            "扫描时间 ", "生成时间 "
+        )
     with path.open("x", encoding="utf-8") as f:
         f.write(html)
     return dict(

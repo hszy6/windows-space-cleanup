@@ -139,6 +139,26 @@ def main():
     common.add_argument(
         "--show-paths", action="store_true", help="Include private large-file paths"
     )
+    common.add_argument(
+        "--record", action="store_true", help="Persist today's local disk measurements"
+    )
+    common.add_argument("--days", type=int, choices=range(1, 91), default=30, metavar="1-90")
+    common.add_argument(
+        "--warn-free",
+        type=int,
+        choices=range(1, 51),
+        default=10,
+        metavar="1-50",
+        help="Free space warning percent",
+    )
+    common.add_argument(
+        "--duplicates",
+        action="append",
+        type=Path,
+        metavar="FOLDER",
+        help="Read-only duplicate scan, repeat for more folders",
+    )
+    common.add_argument("--min-mib", type=int, default=1, help="Minimum duplicate file size in MiB")
     actions.add_parser("scan", parents=[common])
     output = actions.add_parser("report", parents=[common], help="Create a new offline HTML report")
     output.add_argument("--output", type=Path, required=True, metavar="FILE.html")
@@ -152,6 +172,14 @@ def main():
         action.add_argument("destination", type=Path)
         action.add_argument("--apply", metavar="TOKEN")
     args = parser.parse_args()
+    if getattr(args, "min_mib", 1) < 1:
+        parser.error("--min-mib must be at least 1")
+    if args.action == "report" and (
+        args.output.exists()
+        or args.output.suffix.lower() != ".html"
+        or not args.output.parent.is_dir()
+    ):
+        parser.error("Choose a new HTML file in an existing directory")
     if args.delete_approved_temp is not None:
         if args.action:
             parser.error("Only one action per invocation")
@@ -190,6 +218,20 @@ def main():
         )
         if getattr(args, "deep", False):
             report["profile"] = measure(Path.home(), args.top, args.show_paths)
+        if getattr(args, "duplicates", None):
+            from duplicates import find
+
+            report["duplicates"] = find(
+                args.duplicates, args.min_mib * 1024**2, args.top, args.show_paths
+            )
+        from trends import history
+
+        report["history"] = history(
+            report,
+            getattr(args, "record", False),
+            getattr(args, "days", 30),
+            getattr(args, "warn_free", 10),
+        )
         if args.action == "report":
             from report import export
 

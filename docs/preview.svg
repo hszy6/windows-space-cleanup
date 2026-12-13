@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 478" width="1040" height="478" role="img" aria-labelledby="title desc">
+<title id="title">Windows 空间助手 · 模拟分析报告</title>
+<desc id="desc">示例 C 盘在八天内可用容量从 48 GiB 降至 28 GiB。发现两组重复文件，额外逻辑大小 3 GiB。</desc>
+<style>
+text{font-family:"Segoe UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#183941;font-size:15px}
+.heading{font-size:19px;font-weight:700}.small{font-size:13px;fill:#547078}.number{font-size:34px;font-weight:700}
+.card{fill:#fff;stroke:#d8e5e5}.faint{stroke:#d8e5e5;stroke-dasharray:4 5}.bold{font-weight:600}
+</style>
+<rect width="1040" height="478" rx="20" fill="#f1f6f6"/>
+<path d="M0 20Q0 0 20 0H1020Q1040 0 1040 20V64H0Z" fill="#12343b"/>
+<g transform="translate(28 17)" stroke="#6fe2bf" fill="none" stroke-width="2.5" stroke-linecap="round">
+<rect width="30" height="30" rx="7"/><path d="M8 22V14M15 22V7M22 22V17"/></g>
+<text x="72" y="41" class="heading" style="fill:white">Windows 空间助手</text>
+<text x="1008" y="39" text-anchor="end" style="fill:#a9e2d5">功能预览　/　模拟数据</text>
+<rect x="24" y="86" width="639" height="366" rx="16" class="card"/>
+<text x="52" y="124" class="heading">C 盘可用空间</text>
+<rect x="513" y="103" width="121" height="30" rx="15" fill="#fff0da"/>
+<text x="574" y="123" text-anchor="middle" class="bold" style="fill:#894714">短期用量突增</text>
+<text x="52" y="177" class="number">28 GiB</text>
+<text x="207" y="174" class="small">8 次读数　·　用量增加 20 GiB</text>
+<g class="small"><text x="52" y="222">50</text><text x="52" y="278">40</text><text x="52" y="334">30</text><text x="52" y="390">20</text></g>
+<path d="M90 217H632M90 273H632M90 329H632" class="faint"/>
+<path d="M90 228L167 239L244 256L321 251L398 273L475 295L552 307L629 340V385H90Z" fill="#d9f4e9"/>
+<path d="M90 228L167 239L244 256L321 251L398 273L475 295L552 307L629 340" stroke="#007868" stroke-width="4" stroke-linejoin="round" fill="none"/>
+<g fill="#007868" stroke="white" stroke-width="2"><circle cx="90" cy="228" r="5"/><circle cx="167" cy="239" r="5"/><circle cx="244" cy="256" r="5"/><circle cx="321" cy="251" r="5"/><circle cx="398" cy="273" r="5"/><circle cx="475" cy="295" r="5"/><circle cx="552" cy="307" r="5"/><circle cx="629" cy="340" r="6"/></g>
+<path d="M90 385H634" stroke="#c46d21" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="92" y="420" class="small">第 1 天</text><text x="633" y="420" text-anchor="end" style="fill:#914914">警戒线 20 GiB</text>
+<rect x="683" y="86" width="333" height="174" rx="16" class="card"/>
+<text x="708" y="124" class="heading">本期目录增长</text>
+<text x="708" y="163">下载</text><text x="989" y="163" text-anchor="end" class="bold">+6 GiB</text>
+<rect x="708" y="175" width="281" height="8" rx="4" fill="#007868"/>
+<text x="708" y="214">微信 · 聊天数据</text><text x="989" y="214" text-anchor="end" class="bold">+1 GiB</text>
+<rect x="708" y="226" width="281" height="8" rx="4" fill="#edf3f3"/><rect x="708" y="226" width="47" height="8" rx="4" fill="#54ac9e"/>
+<rect x="683" y="278" width="333" height="174" rx="16" class="card"/>
+<text x="708" y="317" class="heading">重复文件核对</text>
+<text x="708" y="371" class="number">2 组</text><text x="841" y="371" class="number">3 GiB</text>
+<text x="708" y="397" class="small">相同内容</text><text x="841" y="397" class="small">多余副本逻辑大小</text>
+<text x="708" y="431" style="fill:#007868" class="bold">已核对内容 · 未删除文件</text>
+</svg>
