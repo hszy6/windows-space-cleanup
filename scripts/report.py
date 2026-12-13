@@ -41,6 +41,12 @@ def public_data(report, show_paths=False):
         cleanup=[],
         missing=0,
     )
+    from views import public_tree
+
+    if "tree" in report:
+        result["tree"] = public_tree(report["tree"], show_paths)
+    if "comparison" in report:
+        result["comparison"] = report["comparison"]
     for root, d in report["drives"].items():
         result["disks"].append(
             dict(drive=drive(root), total=d["total"], free=d["free"], used=d["used"])
@@ -201,11 +207,15 @@ def public_data(report, show_paths=False):
 
 def export(report, path, show_paths=False, *, demo=False):
     path = Path(path)
-    if path.suffix.lower() != ".html" or ":" in str(path)[len(path.drive) :]:
-        raise ValueError("Choose a new .html file without alternate streams")
+    if path.suffix.lower() not in (".html", ".csv", ".xlsx") or ":" in str(path)[len(path.drive) :]:
+        raise ValueError("Choose a new HTML, CSV or XLSX file without alternate streams")
     data = public_data(report, show_paths)
     if demo:
         data["demo"] = True
+    if path.suffix.lower() != ".html":
+        from sheets import write
+
+        return write(data, path)
     template = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
     encoded = (
         json.dumps(data, ensure_ascii=True, separators=(",", ":"))

@@ -69,17 +69,43 @@ td:last-child{grid-column:1/-1;max-width:none;min-width:0}td code{font-size:11px
 .low{background:#d6f5e8;color:#006555}.medium{background:#fff2c1;color:#705100}.high{background:#ffead6;color:#873504}.protected{background:#fbe1e5;color:#912237}
 .item{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.item code{display:block;font-size:12px;color:var(--dim)}
 #clean{max-height:420px;overflow:auto}@media print{#clean{max-height:none}}
+
+.mapgrid{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-top:16px}
+#tiles{height:360px;position:relative;background:var(--paper);border-radius:12px;overflow:hidden}
+#tiles button{position:absolute;border:2px solid var(--paper);overflow:hidden;padding:0;color:white;line-height:1.4;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+#tiles button:hover,#tiles button:focus-visible{filter:brightness(1.2);outline-offset:-4px}
+#tiles button:disabled{cursor:default}
+#branches{overflow:auto;max-height:360px}
+#branches button{display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0}
+#branches span,#crumb{overflow-wrap:anywhere}
+#branches b{white-space:nowrap}
+#branches button:disabled{cursor:default;color:var(--dim)}
+#crumb{margin:10px 0;color:var(--teal)}
+@media(max-width:740px){.mapgrid{grid-template-columns:1fr}#tiles{height:260px}#branches{max-height:210px}}
+@media screen{
+body.dark{color-scheme:dark;--paper:#101b21;--ink:#ebf4f5;--dim:#abc0c9;--line:#354950;--teal:#6cddc7}
+.dark .card,.dark main button,.dark select,.dark input{background:#192930;border-color:var(--line)}
+.dark main button:hover,.dark tbody tr:hover,.dark th,.dark .track,.dark .note{background:#253c46;color:var(--ink)}
+.dark td{border-color:var(--line)}
+.dark .group{color:var(--teal)}
+}
+@media print{#tiles button{display:block;print-color-adjust:exact}#branches{max-height:none}#branches button{display:flex}}
 </style>
 </head>
 <body>
 <header><div>
 <div class="logo"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="4" width="26" height="24" rx="6"/><path d="M9 21V14m7 7V9m7 12v-4" stroke-linecap="round"/></svg>Windows 空间助手</div>
-<div class="right"><span>离线快照 · 只读</span><button id="print">打印 / 保存 PDF</button></div>
+<div class="right"><span>离线快照 · 只读</span><button id="theme">深色模式</button><button id="print">打印 / 保存 PDF</button></div>
 </div></header>
 <main>
 <noscript>此离线报告需要启用浏览器本地 JavaScript 才能显示图表。</noscript>
 <div class="title between"><div><h1>磁盘空间报告</h1><p id="date"></p></div><span class="tag" id="privacy"></span></div>
 <div class="disks" id="disks"></div>
+<section id="changePanel" class="card full" hidden></section>
+<section id="mapPanel" class="card full" hidden>
+<div class="between"><div><h2>空间矩形树图</h2><p id="crumb" aria-live="polite"></p></div><div class="right"><button id="homeMap">根目录</button><button id="upMap">返回上级</button></div></div>
+<div class="mapgrid"><div id="tiles"></div><div id="branches"></div></div>
+<p id="mapNote" class="note"></p></section>
 <section id="trends" class="card full" hidden>
 <div class="between"><div><h2>可用空间趋势</h2><small id="historyNote"></small></div><select id="trendDisk" aria-label="历史磁盘"></select></div>
 <div id="signals"></div><div id="trendPanel"></div>
@@ -122,7 +148,7 @@ function bars(items){
 function options(values,title){
  return (title?'<option value="">'+title+'</option>':"")+values.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join("");
 }
-$("date").textContent="扫描时间 "+data.created.replace("T"," ")+"  ·  "+(data.profile?"含用户目录深度分析":"常用位置分析");
+$("date").textContent="扫描时间 "+data.created.replace("T"," ")+"  ·  "+(data.profile?"含用户目录深度分析":data.tree?"含指定目录分析":"常用位置分析");
 $("privacy").textContent=data.private?"包含私人路径 · 仅供本机查看":"已隐藏路径和个人文件名";
 $("privacy").className="tag "+(data.private?"warn":"good");
 $("disks").innerHTML=data.disks.map((d,i)=>{
@@ -156,7 +182,7 @@ function drawHistory(){
  const changes=volume.changes.map(c=>'<div class="clean"><span>'+esc(c.app)+' · '+esc(c.kind)+'</span><b>'+signed(c.delta)+'</b></div>').join("");
  $("trendPanel").innerHTML='<div class="timeseries"><div><div class="figures">'+stats.map(s=>'<div><small>'+s[0]+'</small><strong>'+s[1]+'</strong></div>').join("")+'</div>'+chart+
  '<details><summary>查看 '+points.length+' 次读数</summary><ol>'+points.map(p=>'<li><b>'+size(p.free)+'</b>'+esc(new Date(p.time*1000).toLocaleString("zh-CN"))+'</li>').join("")+'</ol></details></div>'+
- '<div><h3>较上个记录日的目录变化</h3>'+(changes||'<p class="muted">暂无可比的目录变化。</p>')+'<p class="muted lead">仅比较完整且未重复统计的候选目录。目录变化不代表整盘变化的全部原因。</p></div></div>'+
+ '<div><h3>观察期内的目录用量变化</h3>'+(changes||'<p class="muted">暂无可比的目录变化。</p>')+'<p class="muted lead">仅比较完整且未重复统计的候选目录。目录变化不代表整盘变化的全部原因。</p></div></div>'+
  '<p class="muted">可用空间警戒线 '+size(volume.reserve)+'（'+data.history.free_percent+'%）。近期速率至少需要 4 个读数、跨越 72 小时。预测仅作参考。</p>';
 }
 if(data.history){
@@ -246,5 +272,63 @@ $("reset").onclick=()=>{for(const id of ["category","volume","query","riskFilter
 $("print").onclick=()=>window.print();
 $("coverage").textContent="另有 "+data.missing+" 个候选位置未找到。常见位置仅供核对，不代表已确认安装。箭头指向链接目标；上级目录可能包含子项，勿直接相加。";
 render();
+let dark=!!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+function setTheme(){
+ document.body?.classList.toggle("dark",dark);
+ $("theme").textContent=dark?"浅色模式":"深色模式";
+}
+setTheme();
+$("theme").onclick=()=>{dark=!dark;setTheme()};
+if(data.comparison){
+ const c=data.comparison, stamp=t=>new Date(t*1000).toLocaleString("zh-CN");
+ $("changePanel").hidden=false;
+ $("changePanel").innerHTML='<h2>清理前后对比</h2><p>'+esc(stamp(c.start))+' → '+esc(stamp(c.end))+'</p>'+
+ c.rows.map(r=>'<div class="item"><div class="between"><b>'+esc(r.drive)+'</b>'+
+ (r.matched?'<strong>可用空间 '+signed(r.gain)+'</strong></div><p>'+size(r.before)+' → '+size(r.after)+'</p>'+
+ r.changes.map(v=>'<div class="clean"><span>'+esc(v.app)+' · '+esc(v.kind)+' 用量</span><b>'+signed(v.delta)+'</b></div>').join(""):'<span>磁盘缺失、容量或标识变化，无法比较</span></div>')+'</div>').join("")+
+ '<p class="note">可用空间变化包含同期其他程序的写入。目录只对比两次均完整统计的匹配项。</p>';
+}
+if(data.tree?.rows.length){
+ const t=data.tree, nodes=t.rows, children=nodes.map(()=>[]);
+ nodes.forEach((n,i)=>{if(i)children[n.parent].push(i)});
+ const palette=["#006c61","#345598","#82512c","#65518c","#22657e","#3f7250"];
+ $("mapPanel").hidden=false;
+ function drawTree(index){
+  const node=nodes[index], trail=[];
+  for(let i=index;i>=0;i=nodes[i].parent)trail.unshift(nodes[i].name);
+  $("crumb").textContent=trail.join(" / ")+" · "+size(node.size);
+  $("homeMap").disabled=$("upMap").disabled=index===0;
+  $("upMap").onclick=()=>drawTree(Math.max(0,node.parent));
+  $("homeMap").onclick=()=>drawTree(0);
+  const list=children[index].map(id=>({id,...nodes[id]}));
+  if(node.own)list.push({name:"本层文件",size:node.own});
+  if(node.other)list.push({name:"其他未展开目录",size:node.other});
+  list.sort((a,b)=>b.size-a.size);
+  const attrs=r=>r.id==null?" disabled":' data-node="'+r.id+'"';
+  $("branches").innerHTML=list.map(r=>'<button'+attrs(r)+'><span>'+esc(r.name)+(r.id==null?'':' ›')+'</span><b>'+size(r.size)+'</b></button>').join("");
+  $("branches").scrollTop=0;
+  const cells=list.slice(0,39);
+  if(list.length>39)cells.push({name:"更多 · 见列表",size:list.slice(39).reduce((s,r)=>s+r.size,0)});
+  function split(items,x,y,w,h){
+   if(!items.length)return "";
+   if(items.length===1){
+    const r=items[0], label=esc(r.name+" · "+size(r.size));
+    return '<button'+attrs(r)+' title="'+label+'" aria-label="'+label+'" style="left:'+x+'%;top:'+y+'%;width:'+w+'%;height:'+h+'%;background:'+palette[cells.indexOf(r)%palette.length]+'">'+(w>10&&h>13?esc(r.name)+'<br>'+size(r.size):'')+'</button>';
+   }
+   const total=items.reduce((s,r)=>s+r.size,0);
+   let n=1,sum=items[0].size;
+   while(n<items.length-1&&sum+items[n].size/2<total/2)sum+=items[n++].size;
+   const f=sum/total,a=items.slice(0,n),b=items.slice(n);
+   return w*1.6>=h?split(a,x,y,w*f,h)+split(b,x+w*f,y,w*(1-f),h):split(a,x,y,w,h*f)+split(b,x,y+h*f,w,h*(1-f));
+  }
+  $("tiles").innerHTML=split(cells,0,0,100,100)||"<p>没有非空文件</p>";
+  $("mapNote").textContent="面积代表逻辑大小。选择色块或列表可进入子目录。共 "+num(t.files)+" 个文件，跳过 "+num(t.skipped)+" 项。"+(data.private?"":"自定义目录名已隐藏。");
+ }
+ $("tiles").onclick=$("branches").onclick=e=>{
+  const id=e.target.closest("[data-node]")?.dataset.node;
+  if(id!=null)drawTree(Number(id));
+ };
+ drawTree(0);
+}
 </script>
 </body></html>

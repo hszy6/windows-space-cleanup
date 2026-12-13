@@ -115,6 +115,41 @@ def sample():
             ]
         ],
     )
+    data["tree"] = dict(
+        skipped=2,
+        files=7260,
+        tree=[
+            dict(name="C:", parent=-1, size=80 * GIB, own=4 * GIB, other=0),
+            dict(name="Users", parent=0, size=52 * GIB, own=0, other=0),
+            dict(name="Windows", parent=0, size=18 * GIB, own=18 * GIB, other=0),
+            dict(name="Program Files", parent=0, size=6 * GIB, own=6 * GIB, other=0),
+            dict(name="Documents", parent=1, size=19 * GIB, own=19 * GIB, other=0),
+            dict(name="Downloads", parent=1, size=25 * GIB, own=25 * GIB, other=0),
+            dict(name="AppData", parent=1, size=8 * GIB, own=8 * GIB, other=0),
+        ],
+    )
+    data["comparison"] = dict(
+        start=series[-1][0] - 3600,
+        end=series[-1][0],
+        rows=[
+            dict(
+                drive="C:",
+                matched=True,
+                before=23 * GIB,
+                after=28 * GIB,
+                gain=5 * GIB,
+                changes=[dict(app="下载", kind="文件", delta=-5 * GIB)],
+            ),
+            dict(
+                drive="D:",
+                matched=True,
+                before=320 * GIB,
+                after=315 * GIB,
+                gain=-5 * GIB,
+                changes=[],
+            ),
+        ],
+    )
     return data
 
 

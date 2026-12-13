@@ -8,6 +8,13 @@ import shutil
 import winreg
 from pathlib import Path
 
+# The scheduler starts Python in isolated mode without the script directory.
+if __name__ == "__main__":
+    import sys
+
+    if sys.flags.isolated:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from adapters import describe, discover
 from audit import extra_locations, inventory, measure, plain
 
@@ -186,8 +193,21 @@ def main():
     common.add_argument("--ai", action="store_true", help="Analyze local AI tools")
     common.add_argument("--stale-days", type=int, help="Flag old source timestamps")
     actions.add_parser("scan", parents=[common])
-    output = actions.add_parser("report", parents=[common], help="Create a new offline HTML report")
-    output.add_argument("--output", type=Path, required=True, metavar="FILE.html")
+    baseline = actions.add_parser("snapshot")
+    baseline.add_argument("--output", type=Path, required=True)
+    monitor = actions.add_parser("monitor")
+    monitor.add_argument(
+        "operation", choices=("preview", "install", "status", "pause", "resume", "uninstall", "run")
+    )
+    monitor.add_argument("--at", default="09:00")
+
+    monitor.add_argument("--backup-reminder", action="store_true")
+    output = actions.add_parser(
+        "report", parents=[common], help="Create an offline HTML, CSV or Excel report"
+    )
+    output.add_argument("--output", type=Path, required=True, metavar="FILE.{html,csv,xlsx}")
+    output.add_argument("--tree", type=Path, help="Map one local directory or fixed drive")
+    output.add_argument("--compare", type=Path, help="Compare with an earlier snapshot")
     clean = actions.add_parser("clean")
     clean.add_argument("group", choices=cleanup.ALL)
     clean.add_argument(
@@ -203,6 +223,13 @@ def main():
         action.add_argument("destination", type=Path)
         action.add_argument("--apply", metavar="TOKEN")
     args = parser.parse_args()
+    if args.delete_approved_temp is not None and args.action:
+        parser.error("Only one action per invocation")
+    if args.action == "monitor" and args.operation in ("status", "pause", "uninstall"):
+        import monitoring
+
+        print(json.dumps(monitoring.schedule(args)))
+        return
     cfg = preferences.load(args.config, init=args.action == "config" and args.operation == "init")
     if args.action == "config":
         print(json.dumps(dict(file=str(args.config or preferences.default_path()), settings=cfg)))
@@ -217,14 +244,16 @@ def main():
         parser.error("--min-mib must be at least 1")
     if args.action == "report" and (
         args.output.exists()
-        or args.output.suffix.lower() != ".html"
+        or args.output.suffix.lower() not in (".html", ".csv", ".xlsx")
         or not args.output.parent.is_dir()
     ):
-        parser.error("Choose a new HTML file in an existing directory")
+        parser.error("Choose a new HTML, CSV or XLSX file in an existing directory")
     if args.delete_approved_temp is not None:
-        if args.action:
-            parser.error("Only one action per invocation")
         report = cleanup.clean("temp", args.delete_approved_temp, cfg)
+    elif args.action == "monitor" and args.operation != "run":
+        import monitoring
+
+        report = monitoring.schedule(args)
     elif args.action == "clean":
         if args.apply is not None and args.details:
             parser.error("--details is for preview only")
@@ -291,6 +320,16 @@ def main():
             cleanup=plans,
             units="logical_bytes",
         )
+        if args.action == "snapshot":
+            from views import snapshot
+
+            print(json.dumps(snapshot(report, args.output)))
+            return
+        if args.action == "monitor":
+            import monitoring
+
+            print(json.dumps(monitoring.run(report, cfg, args.backup_reminder)))
+            return
         project_roots = getattr(args, "projects", None) or cfg["projects"]
         if project_roots:
             report["projects"] = specialists.projects(
@@ -298,8 +337,31 @@ def main():
             )
         if getattr(args, "ai", False):
             report["ai"] = specialists.ai(exclude, args.show_paths)
-        if getattr(args, "deep", False):
-            report["profile"] = measure(Path.home(), args.top, args.show_paths, exclude=exclude)
+        deep = getattr(args, "deep", False)
+        root = getattr(args, "tree", None)
+        if root or deep:
+            root = root.absolute() if root else Path.home()
+            mapped = measure(
+                root,
+                args.top if deep and root == Path.home() else 0,
+                args.show_paths,
+                exclude=exclude,
+                tree=args.action == "report",
+            )
+            if "tree" in mapped:
+                report["tree"] = mapped
+            elif getattr(args, "tree", None):
+                raise ValueError("Tree root unavailable, redirected or excluded")
+            if deep:
+                report["profile"] = (
+                    mapped
+                    if root == Path.home()
+                    else measure(Path.home(), args.top, args.show_paths, exclude=exclude)
+                )
+        if getattr(args, "compare", None):
+            from views import compare
+
+            report["comparison"] = compare(report, args.compare)
         if getattr(args, "duplicates", None):
             from duplicates import find
 

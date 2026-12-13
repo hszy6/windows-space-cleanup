@@ -1,6 +1,6 @@
 ---
 name: windows-space-cleanup
-description: 在 Windows 10/11 盘点 C 盘与用户空间、分析历史趋势与增长预警、检测重复文件、生成离线 HTML 可视化报告、检查多种软件目录，分析开发项目构建产物与 AI 模型占用、按风险预览并隔离旧临时文件、转储或应用日志，按批次恢复，校验并迁移普通数据目录，释放原件或回滚。适用于 C 盘瘦身、查找大文件、聊天文件迁移与复核。
+description: 在 Windows 10/11 盘点 C 盘与用户空间、分析历史趋势与增长预警、检测重复文件、生成离线矩形树图、逐级分析目录、对比清理前后、导出 Excel 和 CSV、管理定期监控与预警、检查多种软件目录，分析开发项目构建产物与 AI 模型占用、按风险预览并隔离旧临时文件、转储或应用日志，按批次恢复，校验并迁移普通数据目录，释放原件或回滚。适用于 C 盘瘦身、查找大文件、聊天文件迁移与复核。
 ---
 
 # Windows 系统盘空间助手
@@ -20,6 +20,14 @@ description: 在 Windows 10/11 盘点 C 盘与用户空间、分析历史趋势�
 用户要看图表、空间报告或多软件分析时，运行 `python -B scripts/space.py report --deep --top 15 --output "新文件.html"`。将文件写入任务输出目录，文件已存在时另取新名。只需常用位置时省略 --deep。交付可打开的 HTML 链接并概括主要占用。报告不提供删除或迁移操作。
 
 默认报告隐藏个人文件名、路径和自定义目录名称。仅在用户明确需要本地完整路径时使用 --show-paths，提醒不要公开。报告仍包含应用名称和容量，不能自动外发。不要把原始 JSON 嵌入页面。evidence 区分常见位置、系统设置、环境变量与应用配置。对同名多配置目录按实际路径核对，对预装模型、配置、混合数据及浏览器索引尤其谨慎。新增适配仅检查目录，不能扩展自动删除范围。
+
+## 目录树、对比与导出
+
+使用前查阅[报告与监控](docs/experience.md)。报告加 --tree 目录生成可逐级展开的矩形树图，--deep 默认提供用户目录树。说明未展开部分和跳过项。导出时根据用户需求使用 .html、.csv 或 .xlsx 后缀。需要前后对比时先运行 `python -B scripts/space.py snapshot --output before.json`，操作完成后运行 `python -B scripts/space.py report --compare before.json --output after.html`。没有此前测量时不能补造数据。说明同期写入和同盘隔离的影响。
+
+## 定期监控
+
+仅在用户要求监控时使用。先查 monitor status，使用 monitor preview --at HH:MM 核对任务定义。明确同意每日记录和本地通知后才执行 monitor install，按需加 --backup-reminder。用 monitor status 复核。按用户要求使用 pause、resume 或 uninstall。monitor run 会立即写历史、生成报告并可能请求通知。不得定时执行清理或迁移。用户只要求分析时不启用监控。
 
 ## 趋势、预警与重复文件
 

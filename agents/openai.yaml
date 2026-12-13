@@ -1,4 +1,4 @@
 interface:
   display_name: "Windows C 盘空间助手"
-  short_description: "分析空间趋势、开发项目和 AI 占用，按风险预览、隔离与恢复文件"
+  short_description: "用矩形树图定位占用，对比清理前后，导出报表并按需开启空间预警"
   default_prompt: "使用 $windows-space-cleanup 只读检查 C 盘，列出可清理和适合迁移的项目。"

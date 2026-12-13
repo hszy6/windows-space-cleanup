@@ -145,9 +145,10 @@ def summarize(series, names, free_percent):
     jump = previous["free"] - free
     result.update(delta=series[0][1]["free"] - free, last_delta=jump)
     changes = []
+    baseline = series[0][1]
     for folder, size in latest["folders"].items():
-        if folder in previous["folders"] and folder in names:
-            delta = size - previous["folders"][folder]
+        if folder in baseline["folders"] and folder in names:
+            delta = size - baseline["folders"][folder]
             if delta:
                 app, kind = names[folder]
                 changes.append(dict(app=app, kind=kind, delta=delta))

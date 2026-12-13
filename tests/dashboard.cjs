@@ -87,3 +87,22 @@ extra.riskFilter.onchange();
 assert.equal(extra.count.textContent,"2 / 3 项");
 extra.reset.onclick();
 assert.equal(extra.count.textContent,"3 / 3 项");
+const tree=run({...input,tree:{files:4,skipped:1,rows:[
+ {name:"Root",parent:-1,size:100,own:3,other:1},
+ {name:"<img>",parent:0,size:96,own:96,other:0}
+]},comparison:{start:1,end:30,rows:[
+ {drive:"C:",matched:true,before:20,after:26,gain:6,changes:[{app:"<img>",kind:"数据",delta:-8}]},
+ {drive:"D:",matched:false}
+]}});
+assert.match(tree.changePanel.innerHTML,/\+6 B/);
+assert.match(tree.changePanel.innerHTML,/无法比较/);
+assert.doesNotMatch(tree.tiles.innerHTML+tree.changePanel.innerHTML+tree.branches.innerHTML,/<img>|NaN|Infinity/);
+assert.match(tree.tiles.innerHTML,/96%/);
+tree.branches.onclick({target:{closest:()=>({dataset:{node:"1"}})}});
+assert.match(tree.crumb.textContent,/96 B/);
+tree.upMap.onclick();
+assert.match(tree.crumb.textContent,/100 B/);
+tree.theme.onclick();
+assert.equal(tree.theme.textContent,"浅色模式");
+tree.theme.onclick();
+assert.equal(tree.theme.textContent,"深色模式");

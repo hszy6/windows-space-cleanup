@@ -24,7 +24,7 @@ def plain(path):
     )
 
 
-def measure(path, top=0, show_names=False, exclude=()):
+def measure(path, top=0, show_names=False, exclude=(), tree=False):
     from preferences import excluded
 
     if excluded(path, exclude):
@@ -51,11 +51,20 @@ def measure(path, top=0, show_names=False, exclude=()):
         return dict(result, status="missing")
     except (OSError, RuntimeError, ValueError):
         return dict(result, status="unavailable")
-    pending = [(path, "")]
+    if tree:
+        from views import Tree
+
+        index = Tree(path)
+    pending = [(path, "", None)]
     seen, largest, buckets = set(), [], {}
     total = count = 0
     while pending:
-        current, group = pending.pop()
+        current, group, own = pending.pop()
+        if own is not None:
+            index.finish(current, own)
+            continue
+        marker = len(pending)
+        direct = 0
         try:
             with os.scandir(current) as entries:
                 for e in entries:
@@ -67,7 +76,7 @@ def measure(path, top=0, show_names=False, exclude=()):
                         if s.st_file_attributes & BLOCK:
                             result["links"] += 1
                         elif stat.S_ISDIR(s.st_mode):
-                            pending.append((e.path, group or e.name))
+                            pending.append((e.path, group or e.name, None))
                         elif stat.S_ISREG(s.st_mode):
                             # DirEntry on Windows can report zero for inode and link count.
                             s = os.stat(e.path, follow_symlinks=False)
@@ -81,6 +90,7 @@ def measure(path, top=0, show_names=False, exclude=()):
                                     continue
                                 seen.add(key)
                             total += s.st_size
+                            direct += s.st_size
                             count += 1
                             if top:
                                 bucket = group or "[root files]"
@@ -93,6 +103,10 @@ def measure(path, top=0, show_names=False, exclude=()):
                         result["errors"] += 1
         except OSError:
             result["errors"] += 1
+        if tree:
+            pending.insert(marker, (current, group, direct))
+    if tree:
+        result["tree"] = index.render()
     if top:
         result["by_directory"] = dict(sorted(buckets.items(), key=lambda x: -x[1]))
         result["largest_files"] = [

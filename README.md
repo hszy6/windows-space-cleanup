@@ -1,9 +1,9 @@
 # Windows C 盘空间助手
 
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
-[下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
+[下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [目录树、导出与监控](docs/experience.md) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
-**找出空间用在哪里，追踪增长，核对重复文件。** 适用于 Windows 10 / 11 的 Codex Skill，也可通过命令行使用。扫描默认只读，离线 HTML 报告可以搜索、筛选和打印。脚本只依赖 CPython 3.10+ 标准库。
+**找出空间用在哪里，追踪增长，核对重复文件。** 适用于 Windows 10 / 11 的 Codex Skill，也可通过命令行使用。扫描默认只读，离线 HTML 报告支持目录树下钻、深浅色切换、前后对比和打印。可导出 CSV 和 Excel。脚本只依赖 CPython 3.10+ 标准库。
 
 ![磁盘趋势、增长目录和重复文件报告示意图，全部为模拟数据](docs/preview.svg)
 
@@ -13,6 +13,20 @@
 | 两个资料夹里是否有相同文件？ | 指定目录对比内容，先按文件大小和首尾采样筛选，再完整计算 SHA256 |
 | 哪些文件可以处理？ | 按四级风险筛选，预览后隔离，可按批次恢复。重复文件只列出，不自动删除 |
 | 想把数据迁走又担心丢失？ | 先做双份复制和校验，应用验收后再决定是否释放旧副本 |
+
+### 目录树与清理前后对比
+
+```powershell
+python -B scripts/space.py report --tree D:\Projects --output tree.html
+python -B scripts/space.py snapshot --output before.json
+# 在完成你已确认的操作后再测量
+python -B scripts/space.py report --compare before.json --output after.html
+python -B scripts/space.py report --ai --output summary.xlsx
+```
+
+点击矩形树图中的目录逐级查看。前后对比会区分磁盘空闲量变化和应用目录用量变化。导出 CSV 时将输出文件后缀改为 .csv。
+
+**定期监控默认关闭。** 用 `python -B scripts/space.py monitor preview` 查看任务定义。自愿启用后可每日记录、查看周报和月报、接收容量预警。详见[安装、暂停与卸载](docs/experience.md)。
 
 ### 先看示例
 
@@ -78,7 +92,7 @@ python -B scripts/space.py report --days 30 --warn-free 15 --output trend.html
 python -B scripts/space.py report --duplicates "D:\资料" --duplicates "D:\归档" --min-mib 10 --top 20 --output duplicates.html
 ```
 
-`scan` 和 `report` 可组合使用以上选项。仅加 `--record` 时保存历史，最多保留 90 个本地自然日。没有后台服务，预警随命令运行。首次记录无法显示过去趋势。重复文件检测默认隐藏文件名；需要定位具体副本时才加 `--show-paths`。请勿公开含私人路径的报告。原始 scan JSON 仍含本地目录和清理令牌，分享时请使用不带 --show-paths 的 HTML 并复核内容。
+`scan` 和 `report` 可组合使用以上选项。仅加 `--record` 时保存历史，最多保留 90 个本地自然日。另可显式开启每日监控。首次记录无法显示过去趋势。重复文件检测默认隐藏文件名；需要定位具体副本时才加 `--show-paths`。请勿公开含私人路径的报告。原始 scan JSON 仍含本地目录，分享时请使用不带 --show-paths 的 HTML 并复核内容。
 
 [了解预警阈值、预测限制、历史位置和重复检测规则](docs/insights.md)
 
