@@ -156,11 +156,19 @@ def sample():
     data["performance"] = dict(
         entries=7412, files=7260, workers=2, incremental=True, reused=4900, seconds=2.7
     )
+    import planner
+
+    for row in data["folders"]:
+        row["path"] = "C:/Example/" + row["labels"][0]
+    for key, row in data["cleanup"].items():
+        row["path"] = "C:/Example/" + ("Temp" if key.startswith("temp") else key)
+    data["plan"] = planner.build(data, goal=60 * GIB, quarantine="D:/Example/Quarantine")
     return data
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--lang", choices=("zh", "en"), default="zh")
     args = parser.parse_args()
-    report.export(sample(), args.output, demo=True)
+    report.export(sample(), args.output, demo=True, language=args.lang)

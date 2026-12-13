@@ -9,6 +9,27 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 def records(data):
+    if "plan" in data:
+        plan = data["plan"]
+        for letter, health in plan["health"].items():
+            yield "容量评分", dict(drive=letter, **health)
+        for mode, option in plan["options"].items():
+            yield (
+                "优化方案",
+                dict(
+                    name=mode,
+                    drive=plan["source"],
+                    before=plan["free"],
+                    after=option["projected"],
+                    target=plan["target"],
+                    **{k: v for k, v in option.items() if k != "steps"},
+                ),
+            )
+            for step in option["steps"]:
+                yield (
+                    "方案步骤",
+                    dict(name=step["label"], drive=plan["source"], strategy=mode, **step),
+                )
     for key, label in [("disks", "磁盘"), ("rows", "应用目录"), ("cleanup", "清理预览")]:
         for row in data[key]:
             yield label, row
@@ -44,6 +65,19 @@ def records(data):
 
 
 def rows(data):
+    if data.get("language") != "en":
+        yield from raw_rows(data)
+        return
+    from english import LABELS, localized
+
+    table = raw_rows(localized(data, data.get("private", False)))
+    yield [LABELS[x] for x in next(table)]
+    for row in table:
+        row[1] = ("Sample · " if data.get("demo") else "") + LABELS[row[1].removeprefix("模拟 · ")]
+        yield row
+
+
+def raw_rows(data):
     yield [
         "生成时间",
         "分区",

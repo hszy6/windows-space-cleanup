@@ -7,6 +7,8 @@
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
 [下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [目录树、导出与监控](docs/experience.md) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
+**主分支新增** [目标空间规划、三种策略和升级回退指南](docs/planning.md)。运行 `python -B scripts/space.py report --output plan.html --goal-gib 60`，对比 C 盘达到 60 GiB 可用空间的方案。可切换中英文，查看容量评分、预计收益和未达标差额。策略仅用于预览。已发布的首个预览包不含这些功能。
+
 **找出空间用在哪里，追踪增长，核对重复文件。** 适用于 Windows 10 / 11 的 Codex Skill，也可通过命令行使用。扫描默认只读，离线 HTML 报告支持目录树下钻、深浅色切换、前后对比和打印。可导出 CSV 和 Excel。脚本只依赖 CPython 3.10+ 标准库。
 
 ![磁盘趋势、增长目录和重复文件报告示意图，全部为模拟数据](docs/preview.svg)
@@ -62,7 +64,7 @@ python -B setup_skill.py install
 python -B setup_skill.py install --apply
 ```
 
-默认使用 CODEX_HOME 或用户目录下的 .codex。目录为联接时，用 --home 指定实际本地路径。安装不会覆盖已有版本。升级或卸载前，若已开启监控，请先运行 `python -B scripts/space.py monitor uninstall`。再从外部解压目录运行 `python -B setup_skill.py uninstall` 预览，追加 --apply 后将旧版移至同一 Codex 主目录下的 skill-backups，保留配置、历史和隔离数据。
+默认使用 CODEX_HOME 或用户目录下的 .codex。目录为联接时，用 --home 指定实际本地路径。安装不会覆盖已有版本。升级可从校验过的新包运行 `python -B setup_skill.py upgrade --apply`，可用 `versions` 查看备份并按指南回退。卸载前，若已开启监控，请先运行 `python -B scripts/space.py monitor uninstall`。再从外部解压目录运行 `python -B setup_skill.py uninstall` 预览，追加 --apply 后将旧版移至同一 Codex 主目录下的 skill-backups，保留配置、历史和隔离数据。
 
 也可手动安装。从 GitHub 的 **Code → Download ZIP** 下载并解压。把包含 `SKILL.md` 的文件夹改名为 `windows-space-cleanup`，放到 `%USERPROFILE%\.codex\skills\`。如果设置了 `CODEX_HOME`，请放到其 `skills` 子目录。重新打开 Codex 后可使用以下提示。
 

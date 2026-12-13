@@ -90,17 +90,32 @@ body.dark{color-scheme:dark;--paper:#101b21;--ink:#ebf4f5;--dim:#abc0c9;--line:#
 .dark .group{color:var(--teal)}
 }
 @media print{#tiles button{display:block;print-color-adjust:exact}#branches{max-height:none}#branches button{display:flex}}
+#planPanel{padding:0;overflow:hidden}
+.planTop{padding:22px 25px;background:linear-gradient(112deg,#12383e,#13564e);color:white}
+.planTop p,.planTop small{color:#c3e6da}.planTop select{background:#153d42;border-color:#75b1a4;color:white}
+#planBody{padding:18px 25px}.budget{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:15px 0}
+.budget b{display:block;font-size:clamp(16px,2vw,23px)}.budget span{color:var(--dim);font-size:13px}
+#planBody .track{position:relative;height:14px;display:flex;margin-bottom:8px}
+#planBody .track i{position:absolute;height:100%;width:3px;background:var(--ink)}
+.planStep{padding:12px 0;border-top:1px solid var(--line)}.planStep p{font-size:13px;max-width:86ch}
+#scores{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}#scores b{padding:4px 10px;border:1px solid #75b1a4;border-radius:6px}
+@media(max-width:680px){.budget{grid-template-columns:1fr 1fr}.planTop,#planBody{padding:16px}.right{max-width:100%}.planTop select{max-width:100%}.barline{grid-template-columns:1fr 1fr 80px}.disk .values{min-width:0}.legend{gap:6px}}
 </style>
 </head>
 <body>
+<div id="surface">
 <header><div>
 <div class="logo"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="4" width="26" height="24" rx="6"/><path d="M9 21V14m7 7V9m7 12v-4" stroke-linecap="round"/></svg>Windows 空间助手</div>
-<div class="right"><span>离线快照 · 只读</span><button id="theme">深色模式</button><button id="print">打印 / 保存 PDF</button></div>
+<div class="right"><span>离线快照 · 只读</span><button id="language" aria-label="切换语言">English</button><button id="theme">深色模式</button><button id="print">打印 / 保存 PDF</button></div>
 </div></header>
 <main>
 <noscript>此离线报告需要启用浏览器本地 JavaScript 才能显示图表。</noscript>
 <div class="title between"><div><h1>磁盘空间报告</h1><p id="date"></p></div><span class="tag" id="privacy"></span></div>
 <div class="disks" id="disks"></div>
+<section class="card full" id="planPanel" hidden>
+<div class="planTop"><div class="between"><h2>空间优化计划</h2><select id="strategy" aria-label="优化策略"><option value="conservative">保守模式</option><option value="balanced">均衡模式</option><option value="deep">深度优化模式</option></select></div>
+<div id="scores"></div><p id="scoreNote"></p></div>
+<div id="planBody" aria-live="polite"></div></section>
 <section class="card full" id="health" hidden></section>
 <section id="changePanel" class="card full" hidden></section>
 <section id="mapPanel" class="card full" hidden>
@@ -130,11 +145,28 @@ body.dark{color-scheme:dark;--paper:#101b21;--ink:#ebf4f5;--dim:#abc0c9;--line:#
 </section>
 <footer class="muted">目录大小不等同于可释放空间。硬链接、压缩、稀疏文件和扫描期间的写入可能影响统计。</footer>
 </main>
+</div>
 <script id="snapshot" type="application/json">/*REPORT_DATA*/</script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const data=JSON.parse($("snapshot").textContent);
+const sourceData=JSON.parse($("snapshot").textContent);
+let english=sourceData.language==="en";
+let dark=!!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+let mode=sourceData.plan?.strategy;
+const original=$("surface").innerHTML;
+/*LOCALIZE*/
+function draw(){
+ const data=JSON.parse(JSON.stringify(sourceData));
+ if(document.documentElement){
+  document.documentElement.lang=english?"en":"zh-CN";
+  document.title=english?"Disk space report":"磁盘空间报告";
+  $("surface").innerHTML=english?englishMarkup:original;
+ }
+ if(english)localizeData(data);
+ $("language").textContent=english?"简体中文":"English";
+ $("language").onclick=()=>{english=!english;draw()};
+ /*BEGIN_UI*/
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function size(n){
  if(n==null)return "未统计";
@@ -273,13 +305,40 @@ $("reset").onclick=()=>{for(const id of ["category","volume","query","riskFilter
 $("print").onclick=()=>window.print();
 $("coverage").textContent="另有 "+data.missing+" 个候选位置未找到。常见位置仅供核对，不代表已确认安装。箭头指向链接目标；上级目录可能包含子项，勿直接相加。";
 render();
-let dark=!!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
 function setTheme(){
  document.body?.classList.toggle("dark",dark);
  $("theme").textContent=dark?"浅色模式":"深色模式";
 }
 setTheme();
 $("theme").onclick=()=>{dark=!dark;setTheme()};
+if(data.plan){
+ const plan=data.plan;
+ $("planPanel").hidden=false;
+ $("strategy").value=mode;
+ $("scores").innerHTML=Object.entries(plan.health).map(([d,s])=>'<b>'+esc(d)+' '+s.score+' / 100 · '+({critical:"紧张",watch:"关注",good:"充足"})[s.level]+'</b>').join("");
+ const score=plan.health[plan.source];
+ $("scoreNote").textContent=plan.source+" 容量评分 "+score.base+" − "+score.penalty+" · 参考警戒线 "+size(score.reserve)+" · 只评估空间压力与增长趋势，不检测硬件。";
+ const actions={quarantine:"核对后隔离",relocate:"核对保存位置并迁移",app_move:"通过应用迁移",inspect_cache:"在应用内核对缓存"};
+ const notes={quarantine:"先核对候选。跨盘隔离可立即腾出空间，同盘需另行确认永久清除。",relocate:"独立备份并验证目标，使用系统支持的位置设置，确认无误后再释放原件。",app_move:"先独立备份，核对应用存储设置和共享依赖。不要直接移动软件目录。",inspect_cache:"缓存可能需要重新下载，未计入预计收益。"};
+ const reasons={selected:"已纳入",review:"人工复核",no_destination:"无可用目标盘",short_space:"目标空间不足",optional:"目标已满足",logical_only:"仅逻辑大小"};
+ function drawPlan(){
+  const p=plan.options[mode],pct=n=>Math.max(0,Math.min(100,n*100/plan.total));
+  const stats=[["当前可用",plan.free],["目标可用",plan.target],["预计增加",p.gain],["预计操作后",p.projected]];
+  const costs=Object.entries(p.required).map(([d,n])=>esc(d)+" "+size(n)).join(" / ");
+  const steps=p.steps.map(r=>{
+   const title=data.cleanup.find(c=>c.key===r.label)?.title||r.label;
+   return '<div class="planStep"><div class="between"><b>'+badge(r.risk)+esc(title)+' · '+actions[r.action]+(r.destination?' → '+esc(r.destination):'')+'</b><span>'+size(r.bytes)+' · '+reasons[r.reason]+'</span></div><p>'+notes[r.action]+(r.required?' · 预留 '+size(r.required):'')+'</p></div>';
+  });
+  $("planBody").innerHTML='<div class="between"><h3>'+esc(plan.source)+' · '+(p.remaining?'仍差 '+size(p.remaining):plan.gap?'预计可达到目标':'当前已达到目标')+'</h3><span class="tag">只读模拟</span></div>'+
+  '<div class="budget">'+stats.map(([k,v])=>'<div><span>'+k+'</span><b>'+size(v)+'</b></div>').join("")+'</div>'+
+  '<div class="track"><div style="background:#5270b7;width:'+pct(plan.free)+'%"></div><div style="background:#289c81;width:'+pct(p.gain)+'%"></div><i style="left:'+Math.min(99.6,pct(plan.target))+'%"></i></div>'+
+  '<p class="muted">蓝色为当前可用量，绿色为潜在收益，竖线为目标。跨盘隔离预计即时释放 '+size(p.immediate)+(costs?' · 各盘需预留 '+costs:'')+'</p>'+
+  '<div class="note">'+(plan.estimated?'增量估算，请完整复扫。':'')+'预计收益以完成核验并另行确认释放原件为前提。逻辑大小与实际释放量可能不同。没有自动执行操作。</div>'+
+  (steps.join("")||'<p>本策略下暂无可用候选。</p>');
+ }
+ $("strategy").onchange=()=>{mode=$("strategy").value;drawPlan()};
+ drawPlan();
+}
 if(data.quarantine||data.performance){
  const q=data.quarantine,p=data.performance,lines=[];
  if(q)lines.push(q.unavailable?"隔离区不可用，请运行 doctor":'隔离区已统计 '+size(q.bytes)+' / 提醒线 '+size(q.limit)+(q.over_limit?' · 已达提醒线':'')+' · 到期复核 '+num(q.review)+' 批 · 中断 '+num(q.interrupted)+' 批 · 未知 '+num(q.unknown)+' 批');
@@ -338,5 +397,7 @@ if(data.tree?.rows.length){
  };
  drawTree(0);
 }
+}
+draw();
 </script>
 </body></html>

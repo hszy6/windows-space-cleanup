@@ -52,6 +52,8 @@ def public_data(report, show_paths=False):
     ):
         if key in report:
             result[key] = {k: report[key][k] for k in fields if k in report[key]}
+    if "plan" in report:
+        result["plan"] = report["plan"]
     if "tree" in report:
         result["tree"] = public_tree(report["tree"], show_paths)
     if "comparison" in report:
@@ -214,11 +216,12 @@ def public_data(report, show_paths=False):
     return result
 
 
-def export(report, path, show_paths=False, *, demo=False):
+def export(report, path, show_paths=False, *, demo=False, language="zh"):
     path = Path(path)
     if path.suffix.lower() not in (".html", ".csv", ".xlsx") or ":" in str(path)[len(path.drive) :]:
         raise ValueError("Choose a new HTML, CSV or XLSX file without alternate streams")
     data = public_data(report, show_paths)
+    data["language"] = language
     if demo:
         data["demo"] = True
     if path.suffix.lower() != ".html":
@@ -232,11 +235,13 @@ def export(report, path, show_paths=False, *, demo=False):
         .replace(">", r"\u003e")
         .replace("&", r"\u0026")
     )
-    html = template.replace("/*REPORT_DATA*/", encoded)
+    from english import compile_dashboard
+
     if demo:
-        html = html.replace("<h1>磁盘空间报告</h1>", "<h1>示例报告 · 全部为模拟数据</h1>").replace(
-            "扫描时间 ", "生成时间 "
-        )
+        template = template.replace(
+            "<h1>磁盘空间报告</h1>", "<h1>示例报告 · 全部为模拟数据</h1>"
+        ).replace("扫描时间 ", "生成时间 ")
+    html = compile_dashboard(template, data).replace("/*REPORT_DATA*/", encoded)
     with path.open("x", encoding="utf-8") as f:
         f.write(html)
     return dict(

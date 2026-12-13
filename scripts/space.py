@@ -228,6 +228,13 @@ def main():
     output = actions.add_parser(
         "report", parents=[common], help="Create an offline HTML, CSV or Excel report"
     )
+    plan = actions.add_parser("plan", help="Compare three read-only space strategies")
+    for command in (plan, output):
+        command.add_argument("--source-drive")
+        command.add_argument("--destination-drive")
+        command.add_argument("--goal-gib", type=float)
+        command.add_argument("--strategy", choices=("conservative", "balanced", "deep"))
+    output.add_argument("--lang", choices=("zh", "en"), default="zh")
     output.add_argument("--output", type=Path, required=True, metavar="FILE.{html,csv,xlsx}")
     output.add_argument("--tree", type=Path, help="Map one local directory or fixed drive")
     output.add_argument("--compare", type=Path, help="Compare with an earlier snapshot")
@@ -281,8 +288,18 @@ def main():
         or not args.output.parent.is_dir()
     ):
         parser.error("Choose a new HTML, CSV or XLSX file in an existing directory")
+    if (
+        args.action in ("plan", "report")
+        and args.goal_gib is not None
+        and not 0 < args.goal_gib < 2**34
+    ):
+        parser.error("Supply a finite positive target in GiB")
     if getattr(args, "quick", False) and (
-        args.deep
+        getattr(args, "goal_gib", None) is not None
+        or getattr(args, "destination_drive", None)
+        or getattr(args, "source_drive", None)
+        or getattr(args, "strategy", None)
+        or args.deep
         or args.projects
         or args.ai
         or args.duplicates
@@ -421,7 +438,7 @@ def dispatch(args, cfg, exclude, parser):
 
             return monitoring.run(report, cfg, args.backup_reminder)
         project_roots = getattr(args, "projects", None) or cfg["projects"]
-        if project_roots and not quick:
+        if project_roots and not quick and args.action != "plan":
             report["projects"] = specialists.projects(
                 project_roots, exclude, args.stale_days, getattr(args, "show_paths", False)
             )
@@ -467,10 +484,31 @@ def dispatch(args, cfg, exclude, parser):
             getattr(args, "days", 30),
             getattr(args, "warn_free", 10),
         )
+        if args.action in ("plan", "report") and not quick:
+            import planner
+
+            if (
+                args.action == "plan"
+                or args.source_drive
+                or args.destination_drive
+                or args.goal_gib is not None
+                or args.strategy
+                or any(k[:2].upper() == "C:" and v["total"] for k, v in report["drives"].items())
+            ):
+                report["plan"] = planner.build(
+                    report,
+                    args.source_drive or "C:",
+                    round(args.goal_gib * planner.GIB) if args.goal_gib is not None else None,
+                    args.destination_drive,
+                    args.strategy or "balanced",
+                    cfg["quarantine_dir"],
+                )
+                if args.action == "plan":
+                    return report["plan"]
         if args.action == "report":
             from report import export
 
-            report = export(report, args.output, args.show_paths)
+            report = export(report, args.output, args.show_paths, language=args.lang)
     return report
 
 

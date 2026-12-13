@@ -2,9 +2,11 @@
 
 [简体中文](README.md) · [Preview downloads](https://github.com/hszy6/windows-space-cleanup/releases) · [Rights notice](NOTICE.md) · [Security](SECURITY.md)
 
-Investigate Windows disk usage, compare snapshots, and review cleanup candidates in a local, interactive report. Use it as a Codex skill or a command-line tool. The dashboard and some output labels are in Chinese. This preview has no open-source license.
+Investigate Windows disk usage, compare snapshots, and review cleanup candidates in a local, interactive report. Use it as a Codex skill or a command-line tool. The main branch supports English and Chinese reports. This preview has no open-source license.
 
 ## On main, after the first preview
+
+Run `python -B scripts/space.py report --output plan.html --goal-gib 60 --lang en` for a read-only comparison of three strategies to reach 60 GiB free on C:. See [planning and offline upgrades](docs/planning.md) for capacity scores, estimates and version rollback. These features are newer than the first preview ZIP.
 
 Use `python -B scripts/space.py doctor` for read-only diagnostics. The `operations` command lists up to 500 local change attempts. Use `batches` for age, capacity and interrupted copies, then `verify BATCH` for content verification. Only use `repair BATCH` on interrupted staging after reviewing the original and redundant copies. For interrupted migration before switching directories, `resume SOURCE DESTINATION` previews reuse of fully verified files. Neither operation applies without its own token.
 
@@ -31,7 +33,7 @@ python -B setup_skill.py install --apply
 
 The first command previews the destination. The second creates a new folder under CODEX_HOME/skills, or under ~/.codex/skills when CODEX_HOME is unset. Supply `--home "D:\Codex\Home"` to choose an actual local Codex home. Existing installations are never overwritten. Restart Codex and ask “Use $windows-space-cleanup to explain where my disk space went. Preview only.”
 
-Before upgrading, remove any scheduled task with `python -B scripts/space.py monitor uninstall` if you enabled it. From the extracted package outside the installation directory, run `python -B setup_skill.py uninstall --apply` to move the installed skill to skill-backups under the same home. Keep that backup until you verify the upgrade. Settings, history and quarantined files remain in place.
+For upgrades from a newer package, preview `python -B setup_skill.py upgrade` and add `--apply` to switch. Before uninstalling, remove any scheduled task with `python -B scripts/space.py monitor uninstall` if you enabled it. From the extracted package outside the installation directory, run `python -B setup_skill.py uninstall --apply` to move the installed skill to skill-backups under the same home. Keep that backup until you verify the upgrade. Settings, history and quarantined files remain in place.
 
 ## Inspect real data
 
