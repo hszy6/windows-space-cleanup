@@ -2,6 +2,8 @@
 
 import _winapi
 import hashlib
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -53,6 +55,25 @@ class Release(unittest.TestCase):
         package.build(self.root).write_bytes(b"modified")
         with self.assertRaisesRegex(ValueError, "Checksum"):
             check(self.root)
+
+    def test_redirected_output_western_codepage(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                ROOT / "setup_skill.py",
+                "install",
+                "--home",
+                self.home,
+                "--apply",
+            ],
+            capture_output=True,
+            env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.home / "skills" / setup.NAME / "VERSION").is_file())
+        self.assertIn(b"Applied", result.stdout)
 
     def test_preview(self):
         dest = setup.manage("install", self.home)
