@@ -17,6 +17,7 @@ from pathlib import Path
 
 from audit import BLOCK, fixed, plain
 from cleanup import TTL, running
+from preferences import protected as is_protected
 
 
 def require(value, reason):
@@ -169,6 +170,7 @@ def manifest(root):
             "Directory link or named stream",
         )
         for p in current.iterdir():
+            require(not is_protected(p), "Protected migration descendant")
             validate_name(p)
             s = p.lstat()
             require(not s.st_file_attributes & (BLOCK | 0x4000), "Link, offline or encrypted item")

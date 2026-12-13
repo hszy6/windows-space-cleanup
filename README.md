@@ -1,7 +1,7 @@
 # Windows C 盘空间助手
 
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
-[下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
+[下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
 **找出空间用在哪里，追踪增长，核对重复文件。** 适用于 Windows 10 / 11 的 Codex Skill，也可通过命令行使用。扫描默认只读，离线 HTML 报告可以搜索、筛选和打印。脚本只依赖 CPython 3.10+ 标准库。
 
@@ -11,7 +11,7 @@
 | --- | --- |
 | C 盘为什么一直变小？ | 分日记录容量，查看用量增速、目录变化和预计触及警戒线的时间 |
 | 两个资料夹里是否有相同文件？ | 指定目录对比内容，先按文件大小和首尾采样筛选，再完整计算 SHA256 |
-| 哪些文件可以处理？ | 查看候选预览，按批次确认清理。重复文件只列出，不自动删除 |
+| 哪些文件可以处理？ | 按四级风险筛选，预览后隔离，可按批次恢复。重复文件只列出，不自动删除 |
 | 想把数据迁走又担心丢失？ | 先做双份复制和校验，应用验收后再决定是否释放旧副本 |
 
 ### 先看示例
@@ -92,7 +92,16 @@ python -B scripts/space.py report --duplicates "D:\资料" --duplicates "D:\归�
 | 游戏与图形 | Epic Games、WeGame 网页数据、Unity、Unreal Engine、NVIDIA、AMD、Intel 着色器缓存 |
 | 影音及 AI | 剪映、CapCut、OBS、Spotify、Blender、网易云音乐、Whisper、PaddleOCR、EasyOCR、荣耀预装模型 |
 
-适配侧重只读发现、分类和处置建议。扫描结果新增 `app`、`category`、`kind`、`evidence` 和 `advice` 字段。部分规则读取系统设置、应用配置或环境变量，其余为候选路径。不同软件版本和自定义存储设置可能影响识别。发现某个目录不能证明软件仍安装，也不意味着整个目录可以删除。新适配没有增加删除范围。
+适配侧重只读发现、分类和处置建议。扫描结果新增 `app`、`category`、`kind`、`evidence` 和 `advice` 字段。部分规则读取系统设置、应用配置或环境变量，其余为候选路径。不同软件版本和自定义存储设置可能影响识别。发现某个目录不能证明软件仍安装，也不意味着整个目录可以删除。只有下面列出的清理组可以单独处理。
+
+### 开发项目和 AI 工具
+
+```powershell
+python -B scripts/space.py report --projects D:\Projects --ai --output review.html
+python -B scripts/space.py config show
+```
+
+按项目标记识别依赖和构建目录，按源码或清单修改时间提示复核。AI 专项覆盖 12 种工具和运行环境，区分模型、插件、会话、缓存与虚拟磁盘。两个专区均只读。通过 [用户配置](docs/preferences.md) 指定项目目录、排除项、隔离位置和预警阈值。
 
 ## 2. 预览和清理
 
@@ -102,6 +111,8 @@ python -B scripts/space.py report --duplicates "D:\资料" --duplicates "D:\归�
 | temp-tree | 同一 Temp 中含子目录的 .tmp，已包含 temp |
 | dumps | 用户 CrashDumps 顶层的 .dmp |
 | npm-logs | 默认 npm-cache/_logs 顶层的 .log，Node 运行时停用 |
+| wechat-logs、wecom-logs、qq-logs、meeting-logs | 微信、企业微信、QQ、腾讯会议标准日志目录中的 .log |
+| vscode-logs、cursor-logs、antigravity-logs、zoom-logs、obs-logs | 对应应用标准日志目录中的 .log |
 
 ```powershell
 python -B scripts/space.py clean temp --details
@@ -109,7 +120,9 @@ python -B scripts/space.py clean temp --details
 
 只考虑 C 盘标准位置、创建和修改均超过 30 天的非空普通文件。排除隐藏、系统、只读、加密、多硬链接、联接和离线文件。文件年龄只是筛选条件，不能证明内容无用。先确认没有仍需保留的日志、调试转储和恢复文件。
 
-**删除会绕过回收站。** 用户确认这一批后，使用同组预览的 token 执行 `python -B scripts/space.py clean temp --apply TOKEN`。令牌 15 分钟有效，绑定文件路径、标识、大小和时间等元数据。候选清单不符时拒绝执行，执行中占用或变动的文件会跳过。查看 removed、skipped、logical_bytes 和前后可用空间。旧参数 --delete-approved-temp 仍适用于顶层 temp 的新预览。
+**现在默认隔离。同盘隔离不会释放空间。** 核对后用 `python -B scripts/space.py clean temp --apply TOKEN` 隔离，令牌 15 分钟有效。先复制和校验，再移走原件。使用 `batches` 查看批次，`restore BATCH` 预览恢复。恢复不覆盖已有文件，隔离副本仍会保留。
+
+`purge BATCH` 单独预览永久清除，可能销毁唯一副本。原四组可显式使用 `--permanent`，新增九组日志仅可隔离。永久删除绕过回收站。各操作使用独立预览令牌，旧令牌失效。详见 [操作与恢复步骤](docs/preferences.md)。
 
 ## 3. 校验迁移、释放原件与回滚
 

@@ -226,7 +226,13 @@ def children(root, pattern):
         return
 
 
-def discover(home, local, roaming):
+def discover(home, local, roaming, exclude=()):
+    from preferences import excluded
+
+    def allowed(root, pattern):
+        if not excluded(root, exclude):
+            yield from children(root, pattern)
+
     paths = {}
     roots = {
         "home": home,
@@ -249,19 +255,17 @@ def discover(home, local, roaming):
         ("Brave", "BraveSoftware/Brave-Browser/User Data"),
         ("Vivaldi", "Vivaldi/User Data"),
     ):
-        for i, profile in enumerate(children(local / base, r"Default|Profile [0-9]+")):
+        for i, profile in enumerate(allowed(local / base, r"Default|Profile [0-9]+")):
             for leaf in ("Cache", "Code Cache", "GPUCache"):
                 paths[f"{browser}-{i}-{leaf}"] = profile / leaf
-    for i, profile in enumerate(children(local / "Mozilla/Firefox/Profiles", r".+")):
+    for i, profile in enumerate(allowed(local / "Mozilla/Firefox/Profiles", r".+")):
         paths[f"Firefox-{i}"] = profile / "cache2"
-    for i, product in enumerate(children(local / "JetBrains", r"[A-Za-z]+[0-9].*")):
+    for i, product in enumerate(allowed(local / "JetBrains", r"[A-Za-z]+[0-9].*")):
         paths[f"JetBrains-{i}"] = product / "caches"
         paths[f"JetBrainsLog-{i}"] = product / "log"
-    for i, folder in enumerate(children(roaming / "Tencent/WeGame", r"qbcore[0-9]+")):
+    for i, folder in enumerate(allowed(roaming / "Tencent/WeGame", r"qbcore[0-9]+")):
         paths[f"WeGameWeb-{i}"] = folder / "cache"
-    for i, folder in enumerate(
-        children(local / "EpicGamesLauncher/Saved", r"webcache(?:_[0-9]+)?")
-    ):
+    for i, folder in enumerate(allowed(local / "EpicGamesLauncher/Saved", r"webcache(?:_[0-9]+)?")):
         paths[f"Epic-{i}"] = folder
     return paths
 

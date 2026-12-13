@@ -1,6 +1,6 @@
 ---
 name: windows-space-cleanup
-description: 在 Windows 10/11 盘点 C 盘与用户空间、分析历史趋势与增长预警、检测重复文件、生成离线 HTML 可视化报告、检查多种软件目录，按预览清理旧临时文件、崩溃转储或 npm 日志，校验并迁移普通数据目录，释放原件或回滚。适用于 C 盘瘦身、查找大文件、聊天文件迁移与复核。
+description: 在 Windows 10/11 盘点 C 盘与用户空间、分析历史趋势与增长预警、检测重复文件、生成离线 HTML 可视化报告、检查多种软件目录，分析开发项目构建产物与 AI 模型占用、按风险预览并隔离旧临时文件、转储或应用日志，按批次恢复，校验并迁移普通数据目录，释放原件或回滚。适用于 C 盘瘦身、查找大文件、聊天文件迁移与复核。
 ---
 
 # Windows 系统盘空间助手
@@ -27,11 +27,15 @@ description: 在 Windows 10/11 盘点 C 盘与用户空间、分析历史趋势�
 
 用户指定本地目录后，使用 `python -B scripts/space.py report --duplicates "目录一" --duplicates "目录二" --min-mib 1 --top 15 --output "重复核对.html"`。仅检查指定范围。未指明范围时先询问。说明跳过项、重复组数与多余副本逻辑大小。需要定位文件且用户明确要求时才加 --show-paths。重复文件不属于可清理清单，不能按哈希直接删除。更多细节见 [分析规则](docs/insights.md)。
 
-## 清理
+## 专项分析与偏好
 
-按选定组执行 `python -B scripts/space.py clean GROUP`。temp 为当前用户标准 Temp 顶层的 .tmp，temp-tree 递归包含同一顶层，二者只选一个。dumps 为 CrashDumps 顶层 .dmp。npm-logs 为标准 npm-cache/_logs 顶层 .log。均要求创建和修改超过 30 天。需要逐项核对才用 --details。
+按需为 scan 或 report 添加 `--ai` 或可重复的 `--projects 目录`。按四级风险说明建议，强调活跃度推断的局限。依赖、构建产物、模型、会话和虚拟磁盘只做统计。使用 `config show` 核对生效配置。用户要求保存偏好时先读 [配置与隔离恢复](docs/preferences.md)。未授权时不写配置。
 
-给出组、路径、递归范围、数量、大小、读取失败数及绕过回收站的后果。只在用户明确授权永久删除这一批后，将同组预览令牌原样传给 `python -B scripts/space.py clean GROUP --apply TOKEN`。令牌只校验预览，不是授权。禁用、无候选、用户不同意或快照改变时不得删除。过期后重新预览，有变化则重新取得授权。不得通过手写删除命令扩大范围。报告实际删除、跳过、错误和前后可用空间。
+## 清理与隔离
+
+先读 [清理组和恢复步骤](docs/preferences.md)。执行 `python -B scripts/space.py clean GROUP` 预览，需逐项核对才用 --details。temp 与 temp-tree 只选一个。另有 dumps、npm-logs 和九个仅可隔离的应用日志组，运行 clean --help 查组名。退出对应应用，说明目录、保留期、数量、大小、跳过项和隔离位置。同盘隔离不会释放空间。
+
+用户明确授权本批隔离后执行 `python -B scripts/space.py clean GROUP --apply TOKEN`。用 batches 查询，restore BATCH 预览恢复。恢复保留副本。purge BATCH 预览永久清除，必须说明原路径缺失或内容不同的数量及唯一副本损失风险。仅在用户明确授权对应操作及批次后追加 --apply 和对应令牌。直接永久删除仅限用户明确要求的原四组，预览与执行均须带 --permanent。令牌只校验预览，过期或清单变化时重新核对。不得通过手写删除命令扩大范围。出现异常或部分完成时报告实际结果并保留副本。
 
 ## 迁移
 

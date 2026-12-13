@@ -7,6 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from audit import BLOCK, plain
+from preferences import excluded, protected
 
 CHUNK = 1024 * 1024
 
@@ -46,13 +47,15 @@ def hash_file(path, identity, sample):
     return h.digest()
 
 
-def find(roots, minimum=CHUNK, limit=20, show_paths=False):
+def find(roots, minimum=CHUNK, limit=20, show_paths=False, exclude=()):
     if not roots or minimum < 1 or limit < 1:
         raise ValueError("Choose folders and positive limits")
     selected = []
     for root in sorted({Path(p).absolute() for p in roots}, key=lambda p: len(p.parts)):
         if (
             root == Path(root.anchor)
+            or protected(root)
+            or excluded(root, exclude)
             or not plain(root)
             or not root.is_dir()
             or any(
@@ -78,6 +81,9 @@ def find(roots, minimum=CHUNK, limit=20, show_paths=False):
                 continue
             for path in folder.iterdir():
                 try:
+                    if protected(path) or excluded(path, exclude):
+                        stats["skipped"] += 1
+                        continue
                     info = path.lstat()
                     if info.st_file_attributes & (BLOCK | 0x4000 | 4):
                         stats["skipped"] += 1

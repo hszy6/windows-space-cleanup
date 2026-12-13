@@ -24,7 +24,11 @@ def plain(path):
     )
 
 
-def measure(path, top=0, show_names=False):
+def measure(path, top=0, show_names=False, exclude=()):
+    from preferences import excluded
+
+    if excluded(path, exclude):
+        return dict(path=str(path), status="excluded", skipped=1)
     result = dict(path=str(path), skipped=0, links=0, errors=0, hardlink_duplicates=0)
     try:
         if not fixed(path):
@@ -56,6 +60,9 @@ def measure(path, top=0, show_names=False):
             with os.scandir(current) as entries:
                 for e in entries:
                     try:
+                        if exclude and excluded(Path(e.path), exclude):
+                            result["excluded"] = result.get("excluded", 0) + 1
+                            continue
                         s = e.stat(follow_symlinks=False)
                         if s.st_file_attributes & BLOCK:
                             result["links"] += 1
@@ -92,11 +99,13 @@ def measure(path, top=0, show_names=False):
             dict(bytes=n, **{"path" if show_names else "group": p})
             for n, p in sorted(largest, reverse=True)
         ]
-    result["skipped"] = result["links"] + result["errors"]
+    result["skipped"] = result["links"] + result["errors"] + result.get("excluded", 0)
     return dict(result, status="partial" if result["skipped"] else "ok", files=count, bytes=total)
 
 
-def extra_locations():
+def extra_locations(exclude=()):
+    from preferences import excluded
+
     home = Path.home()
     local = Path(os.environ["LOCALAPPDATA"])
     roaming = Path(os.environ["APPDATA"])
@@ -143,7 +152,7 @@ def extra_locations():
         ("Edge", local / "Microsoft/Edge/User Data"),
     ):
         try:
-            if plain(base):
+            if not excluded(base, exclude) and plain(base):
                 for profile in base.iterdir():
                     if profile.name == "Default" or profile.name.startswith("Profile "):
                         for name in ("Cache", "Code Cache", "GPUCache"):
@@ -153,7 +162,7 @@ def extra_locations():
     return defaults
 
 
-def inventory(paths):
+def inventory(paths, exclude=()):
     groups = {}
     for label, path in paths.items():
         groups.setdefault(path, []).append(label)
@@ -163,7 +172,7 @@ def inventory(paths):
         if path.anchor and path == Path(path.anchor):
             row = dict(path=str(path), status="root_excluded", labels=labels, drive=path.drive)
         else:
-            row = dict(measure(path), labels=labels, drive=path.drive)
+            row = dict(measure(path, exclude=exclude), labels=labels, drive=path.drive)
         if "bytes" in row:
             parents = [p for p in path.parents if p in groups]
             if parents:

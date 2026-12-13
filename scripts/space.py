@@ -24,7 +24,9 @@ def setting(key, name, fallback):
         return fallback
 
 
-def locations():
+def locations(exclude=()):
+    from preferences import excluded
+
     home = Path.home()
     local = Path(os.environ["LOCALAPPDATA"])
     roaming = Path(os.environ["APPDATA"])
@@ -56,9 +58,9 @@ def locations():
     }
     config = roaming / "Tencent/xwechat/config"
     try:
-        if plain(config):
+        if not excluded(config, exclude) and plain(config):
             for i, ini in enumerate(config.glob("*.ini")):
-                if not plain(ini) or ini.stat().st_size > 2048:
+                if excluded(ini, exclude) or not plain(ini) or ini.stat().st_size > 2048:
                     continue
                 try:
                     base = Path(ini.read_text(encoding="utf-8-sig").strip())
@@ -91,12 +93,12 @@ def locations():
         configured = setting(SHELL, name, None)
         if configured and configured.is_absolute() and configured != Path(configured.anchor):
             paths[key + "-registry"] = configured
-    paths.update(extra_locations())
-    paths.update(discover(home, local, roaming))
+    paths.update(extra_locations(exclude))
+    paths.update(discover(home, local, roaming, exclude))
     # QQ NT may override the default Documents location.
     public = Path(os.getenv("PUBLIC", "")) / "Documents/Tencent/QQ/UserDataInfo.ini"
     try:
-        if plain(public) and public.stat().st_size < 16384:
+        if not excluded(public, exclude) and plain(public) and public.stat().st_size < 16384:
             raw = public.read_bytes()
             for codec in ("utf-8-sig", "mbcs", "utf-16"):
                 try:
@@ -128,26 +130,39 @@ def drives():
 
 def main():
     import cleanup
+    import preferences
+    import specialists
+    import vault
     from migration import Migration
 
     parser = argparse.ArgumentParser(description="Windows space audit, cleanup and migration")
     parser.add_argument("--delete-approved-temp", help="Apply an approved top-level Temp preview")
+    parser.add_argument(
+        "--config", type=Path, help="Explicit local JSON preferences (before action)"
+    )
     actions = parser.add_subparsers(dest="action")
+    settings = actions.add_parser("config")
+    settings.add_argument("operation", choices=("init", "show"))
+    actions.add_parser("batches")
+    for verb in ("restore", "purge"):
+        cmd = actions.add_parser(verb)
+        cmd.add_argument("batch")
+        cmd.add_argument("--apply", metavar="TOKEN")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--deep", action="store_true", help="Scan the current user profile once")
-    common.add_argument("--top", type=int, choices=range(1, 101), metavar="1-100", default=15)
+    common.add_argument("--top", type=int, choices=range(1, 101), metavar="1-100", default=None)
     common.add_argument(
         "--show-paths", action="store_true", help="Include private large-file paths"
     )
     common.add_argument(
         "--record", action="store_true", help="Persist today's local disk measurements"
     )
-    common.add_argument("--days", type=int, choices=range(1, 91), default=30, metavar="1-90")
+    common.add_argument("--days", type=int, choices=range(1, 91), default=None, metavar="1-90")
     common.add_argument(
         "--warn-free",
         type=int,
         choices=range(1, 51),
-        default=10,
+        default=None,
         metavar="1-50",
         help="Free space warning percent",
     )
@@ -158,12 +173,28 @@ def main():
         metavar="FOLDER",
         help="Read-only duplicate scan, repeat for more folders",
     )
-    common.add_argument("--min-mib", type=int, default=1, help="Minimum duplicate file size in MiB")
+    common.add_argument(
+        "--min-mib", type=int, default=None, help="Minimum duplicate file size in MiB"
+    )
+    common.add_argument(
+        "--projects",
+        action="append",
+        type=Path,
+        metavar="DIR",
+        help="Inspect project outputs without deleting files",
+    )
+    common.add_argument("--ai", action="store_true", help="Analyze local AI tools")
+    common.add_argument("--stale-days", type=int, help="Flag old source timestamps")
     actions.add_parser("scan", parents=[common])
     output = actions.add_parser("report", parents=[common], help="Create a new offline HTML report")
     output.add_argument("--output", type=Path, required=True, metavar="FILE.html")
     clean = actions.add_parser("clean")
-    clean.add_argument("group", choices=cleanup.RULES)
+    clean.add_argument("group", choices=cleanup.ALL)
+    clean.add_argument(
+        "--permanent",
+        action="store_true",
+        help="Use irreversible legacy rules; requires a separate preview",
+    )
     clean.add_argument("--details", action="store_true")
     clean.add_argument("--apply", metavar="TOKEN")
     for verb in ("move", "rollback", "release", "recover"):
@@ -172,6 +203,16 @@ def main():
         action.add_argument("destination", type=Path)
         action.add_argument("--apply", metavar="TOKEN")
     args = parser.parse_args()
+    cfg = preferences.load(args.config, init=args.action == "config" and args.operation == "init")
+    if args.action == "config":
+        print(json.dumps(dict(file=str(args.config or preferences.default_path()), settings=cfg)))
+        return
+    for key in preferences.LIMITS:
+        if getattr(args, key, None) is None:
+            setattr(args, key, cfg[key])
+    if not 1 <= args.stale_days <= 3650:
+        parser.error("--stale-days must be between 1 and 3650")
+    exclude = [*cfg["exclude"], cfg["quarantine_dir"]]
     if getattr(args, "min_mib", 1) < 1:
         parser.error("--min-mib must be at least 1")
     if args.action == "report" and (
@@ -183,21 +224,45 @@ def main():
     if args.delete_approved_temp is not None:
         if args.action:
             parser.error("Only one action per invocation")
-        report = cleanup.clean("temp", args.delete_approved_temp)
+        report = cleanup.clean("temp", args.delete_approved_temp, cfg)
     elif args.action == "clean":
         if args.apply is not None and args.details:
             parser.error("--details is for preview only")
-        report = (
-            cleanup.clean(args.group, args.apply)
-            if args.apply is not None
-            else cleanup.preview(args.group, args.details)
-        )
+        if args.permanent:
+            if args.group not in cleanup.RULES:
+                parser.error("Only quarantine is available for this group")
+            report = (
+                cleanup.clean(args.group, args.apply, cfg)
+                if args.apply is not None
+                else cleanup.preview(args.group, args.details, cfg)
+            )
+            report.update(action="permanent", risk="high")
+        else:
+            report = vault.quarantine(args.group, cfg, args.apply, args.details)
+            report["risk"] = "medium" if args.group in ("dumps", "temp-tree") else "low"
+    elif args.action == "batches":
+        report = vault.batches(cfg)
+    elif args.action in ("restore", "purge"):
+        report = vault.manage(args.action, args.batch, cfg, args.apply)
     elif args.action in ("move", "rollback", "release", "recover"):
-        report = Migration(args.source, args.destination).run(args.action, args.apply)
+        migration = Migration(args.source, args.destination)
+        for path in (
+            migration.src,
+            migration.dst,
+            migration.old,
+            migration.pending,
+            migration.state,
+            migration.src.with_name(migration.src.name + ".wsc-restored"),
+        ):
+            if preferences.excluded(path, exclude, True) or preferences.protected(path):
+                raise ValueError("Migration overlaps a protected location")
+        report = migration.run(args.action, args.apply)
+        report["risk"] = "high"
     else:
-        folders = inventory(locations())
+        folders = inventory(locations(exclude), exclude=exclude)
         for folder in folders:
             folder.update(describe(folder["labels"]))
+            folder["risk"] = specialists.risk(folder)
             if "bytes" in folder and folder["kind"] in (
                 "工具链",
                 "扩展",
@@ -208,7 +273,17 @@ def main():
                 "虚拟设备",
             ):
                 folder["review"] = "app_specific_only"
-        plans = {g: cleanup.preview(g) for g in cleanup.RULES}
+        processes = {}
+        plans = {}
+        for group in cleanup.ALL:
+            plan = cleanup.preview(group, cfg=cfg, processes=processes)
+            # A scan never supplies an actionable permanent deletion token.
+            plan.pop("token", None)
+            plan.pop("expires", None)
+            plan.update(
+                risk="medium" if group in ("dumps", "temp-tree") else "low", action="preview_only"
+            )
+            plans[group] = plan
         report = dict(
             drives=dict(drives()),
             folders=folders,
@@ -216,13 +291,20 @@ def main():
             cleanup=plans,
             units="logical_bytes",
         )
+        project_roots = getattr(args, "projects", None) or cfg["projects"]
+        if project_roots:
+            report["projects"] = specialists.projects(
+                project_roots, exclude, args.stale_days, getattr(args, "show_paths", False)
+            )
+        if getattr(args, "ai", False):
+            report["ai"] = specialists.ai(exclude, args.show_paths)
         if getattr(args, "deep", False):
-            report["profile"] = measure(Path.home(), args.top, args.show_paths)
+            report["profile"] = measure(Path.home(), args.top, args.show_paths, exclude=exclude)
         if getattr(args, "duplicates", None):
             from duplicates import find
 
             report["duplicates"] = find(
-                args.duplicates, args.min_mib * 1024**2, args.top, args.show_paths
+                args.duplicates, args.min_mib * 1024**2, args.top, args.show_paths, exclude=exclude
             )
         from trends import history
 

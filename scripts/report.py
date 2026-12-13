@@ -6,6 +6,8 @@ from datetime import datetime
 from pathlib import Path
 
 from adapters import describe
+from cleanup import LOGS
+from specialists import risk
 
 KNOWN = {
     "AppData": "应用数据",
@@ -22,6 +24,7 @@ CLEAN = {
     "temp-tree": "临时文件 · 含子目录",
     "dumps": "崩溃转储",
     "npm-logs": "npm 日志",
+    **{k: v[2] + " 日志" for k, v in LOGS.items()},
 }
 
 
@@ -55,6 +58,7 @@ def public_data(report, show_paths=False):
             meta["advice"] = "未能读取，请在应用内确认实际位置。"
         info = dict(
             **meta,
+            risk=row.get("risk", risk({**row, **meta})),
             drive=drive(row["drive"]),
             target=target,
             size=row.get("bytes"),
@@ -68,9 +72,13 @@ def public_data(report, show_paths=False):
         result["rows"].append(info)
     for key, title in CLEAN.items():
         plan = report["cleanup"].get(key, {})
+        if key in LOGS and (not plan or plan.get("reason") == "missing_or_nonstandard"):
+            continue
         result["cleanup"].append(
             dict(
                 key=key,
+                risk=plan.get("risk", "medium"),
+                days=plan.get("days", 30),
                 title=title,
                 enabled=plan.get("enabled", False),
                 count=plan.get("count", 0),
@@ -80,6 +88,35 @@ def public_data(report, show_paths=False):
                 included=key == "temp",
             )
         )
+    for section, summary, fields in (
+        (
+            "projects",
+            ("projects", "skipped", "errors", "stale_days"),
+            (
+                "project",
+                "artifact",
+                "tool",
+                "bytes",
+                "files",
+                "age_days",
+                "stale",
+                "partial",
+                "risk",
+            ),
+        ),
+        (
+            "ai",
+            ("missing",),
+            ("app", "kind", "drive", "target", "bytes", "files", "risk", "status"),
+        ),
+    ):
+        if section in report:
+            source = report[section]
+            result[section] = {k: source[k] for k in summary}
+            result[section]["rows"] = [
+                {key: r[key] for key in (*fields, *(("path",) if show_paths else ())) if key in r}
+                for r in source["rows"]
+            ]
     if "history" in report:
         # Only numeric samples, catalogue labels and fixed alert codes leave the history layer.
         history = report["history"]
@@ -156,6 +193,7 @@ def public_data(report, show_paths=False):
             count=p["files"],
             links=p["links"],
             errors=p["errors"],
+            excluded=p.get("excluded", 0),
             duplicates=p["hardlink_duplicates"],
         )
     return result

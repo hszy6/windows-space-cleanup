@@ -6,3 +6,5 @@ __pycache__/
 /*.html
 history-v1.json
 history.lock
+settings.json
+WindowsSpaceCleanup-Quarantine/

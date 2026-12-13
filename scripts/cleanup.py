@@ -12,6 +12,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 from audit import BLOCK, plain
+from preferences import excluded, protected
 
 # Group, relative to LocalAppData, suffix, recursion, minimum age, application.
 RULES = {
@@ -20,12 +21,27 @@ RULES = {
     "dumps": ("CrashDumps", ".dmp", False, 30, None),
     "npm-logs": ("npm-cache/_logs", ".log", False, 30, "node.exe"),
 }
+# Additional groups are quarantine-only, never accepted by clean().
+LOGS = {
+    "wechat-logs": ("Tencent/xwechat/log", "Weixin.exe", "微信"),
+    "wecom-logs": ("Tencent/WXWork/Log", "WXWork.exe", "企业微信"),
+    "qq-logs": ("QQ/log", "QQ.exe", "QQ"),
+    "meeting-logs": ("Tencent/WeMeet/Global/Logs", "WeMeetApp.exe", "腾讯会议"),
+    "vscode-logs": ("Code/logs", "Code.exe", "VS Code"),
+    "cursor-logs": ("Cursor/logs", "Cursor.exe", "Cursor"),
+    "antigravity-logs": ("Antigravity/logs", "Antigravity.exe", "Antigravity"),
+    "zoom-logs": ("Zoom/logs", "Zoom.exe", "Zoom"),
+    "obs-logs": ("obs-studio/logs", "obs64.exe", "OBS Studio"),
+}
+ALL = {**RULES, **{k: (p, ".log", True, 30, app) for k, (p, app, _) in LOGS.items()}}
 TTL = 900
 
 
-def running(name):
+def running(name, processes=None):
     if not name:
         return False
+    if processes is not None and "names" in processes:
+        return name.casefold() in processes["names"]
     import csv
 
     directory = ctypes.create_unicode_buffer(32768)
@@ -39,22 +55,32 @@ def running(name):
     rows = [r for r in csv.reader(output.splitlines()) if len(r) >= 2 and r[1].isdigit()]
     if not rows:
         raise OSError("Process list unavailable")
-    return any(r[0].casefold() == name.casefold() for r in rows)
+    names = {r[0].casefold() for r in rows}
+    if processes is not None:
+        processes["names"] = names
+    return name.casefold() in names
 
 
-def location(group):
+def location(group, recovery=False):
     buf = ctypes.create_unicode_buffer(32768)
     if ctypes.windll.shell32.SHGetFolderPathW(None, 28, None, 0, buf) != 0:
         return None
     local = Path(buf.value)
-    root = local / RULES[group][0]
+    if group in LOGS:
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 26, None, 0, buf) != 0:
+            return None
+        local = Path(buf.value)
+    root = local / ALL[group][0]
     try:
         if (
-            local != Path.home() / "AppData/Local"
+            local != Path.home() / ("AppData/Roaming" if group in LOGS else "AppData/Local")
             or local.drive.upper() != "C:"
-            or not plain(root)
-            or not root.is_dir()
+            or not plain(local)
         ):
+            return None
+        if recovery:
+            return root
+        if not plain(root) or not root.is_dir():
             return None
         if group.startswith("temp") and root != Path(os.environ.get("TEMP", "")):
             return None
@@ -78,9 +104,14 @@ def identity(path, suffix, cutoff):
         return [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, created]
 
 
-def snapshot(group, at):
+def snapshot(group, at, cfg=None, processes=None):
     root = location(group)
-    _, suffix, recursive, days, process = RULES[group]
+    _, suffix, recursive, days, process = ALL[group]
+    cfg = cfg or {}
+    days = max(days, cfg.get("retention_days", 30))
+    exclude = [*cfg.get("exclude", [])]
+    if cfg.get("quarantine_dir"):
+        exclude.append(cfg["quarantine_dir"])
     items = {}
     info = dict(
         group=group,
@@ -96,9 +127,11 @@ def snapshot(group, at):
     )
     if not root:
         return items, dict(info, reason="missing_or_nonstandard")
+    if excluded(root, exclude) or protected(root):
+        return items, dict(info, reason="protected")
     info["path"] = str(root)
     try:
-        if running(process):
+        if process and running(process, processes):
             return items, dict(info, reason="close_application")
     except (OSError, subprocess.SubprocessError):
         return items, dict(info, reason="cannot_check_application")
@@ -110,6 +143,8 @@ def snapshot(group, at):
                 continue
             for p in current.iterdir():
                 try:
+                    if excluded(p, exclude) or protected(p):
+                        continue
                     s = p.lstat()
                     if s.st_file_attributes & (BLOCK | 7 | 0x4000):
                         continue
@@ -125,13 +160,15 @@ def snapshot(group, at):
             info["errors"] += 1
     info.update(enabled=True, count=len(items), bytes=sum(v[2] for v in items.values()))
     if items:
-        text = json.dumps([group, at, items], sort_keys=True)
+        text = json.dumps(
+            ["permanent", group, at, days, list(map(str, exclude)), items], sort_keys=True
+        )
         info.update(token=f"{at}." + hashlib.sha256(text.encode()).hexdigest(), expires=at + TTL)
     return items, info
 
 
-def preview(group, details=False):
-    items, info = snapshot(group, int(time.time()))
+def preview(group, details=False, cfg=None, processes=None):
+    items, info = snapshot(group, int(time.time()), cfg, processes)
     if details:
         info["files"] = [dict(path=p, bytes=v[2]) for p, v in sorted(items.items())]
     return info
@@ -159,14 +196,17 @@ def remove_checked(p, key, suffix, cutoff):
         kernel.CloseHandle(wt.HANDLE(handle))
 
 
-def clean(group, token):
+def clean(group, token, cfg=None):
+    if group not in RULES:
+        raise ValueError("Quarantine only")
     at = int(token.split(".", 1)[0])
     if not 0 <= time.time() - at <= TTL:
         raise ValueError("Preview expired. No changes.")
-    items, plan = snapshot(group, at)
+    items, plan = snapshot(group, at, cfg)
     if not items or plan["token"] != token:
         raise ValueError("Preview changed or unavailable. No changes.")
     _, suffix, _, days, process = RULES[group]
+    days = plan["days"]
     root = Path(plan["path"])
     before = shutil.disk_usage(root).free
     removed = size = 0

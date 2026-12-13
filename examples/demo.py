@@ -62,6 +62,59 @@ def sample():
             dict(size=GIB // 2, count=3, extra_bytes=GIB, drives=["C:"]),
         ],
     )
+    data["cleanup"]["vscode-logs"] = dict(
+        enabled=True, count=12, bytes=64 * 1024**2, days=45, risk="low"
+    )
+    data["projects"] = dict(
+        projects=2,
+        skipped=1,
+        errors=0,
+        stale_days=90,
+        rows=[
+            dict(
+                project="项目 01",
+                artifact="node_modules",
+                tool="Node.js",
+                bytes=3 * GIB,
+                files=16700,
+                age_days=136,
+                stale=True,
+                partial=False,
+                risk="high",
+            ),
+            dict(
+                project="项目 02",
+                artifact="__pycache__",
+                tool="Python",
+                bytes=GIB // 16,
+                files=130,
+                age_days=3,
+                stale=False,
+                partial=False,
+                risk="medium",
+            ),
+        ],
+    )
+    data["ai"] = dict(
+        missing=4,
+        rows=[
+            dict(
+                app=app,
+                kind=kind,
+                drive=drive,
+                target="",
+                bytes=n * GIB,
+                files=50,
+                risk=risk,
+                status="ok",
+            )
+            for app, kind, drive, n, risk in [
+                ("Ollama", "模型", "D:", 22, "high"),
+                ("Docker Desktop", "虚拟磁盘", "C:", 13, "protected"),
+                ("Codex", "会话", "D:", 2, "high"),
+            ]
+        ],
+    )
     return data
 
 

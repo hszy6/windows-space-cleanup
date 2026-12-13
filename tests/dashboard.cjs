@@ -75,3 +75,15 @@ assert.doesNotMatch(insights.dupes.innerHTML,/<img>/);
 insights.trendDisk.value="D:";
 insights.trendDisk.onchange();
 assert.match(insights.trendPanel.innerHTML,/本次读数/);
+const extra=run({...input,rows:input.rows.map((r,i)=>({...r,risk:i===0?"low":"protected"})),
+ projects:{projects:1,skipped:0,errors:0,stale_days:60,rows:[
+ {project:"<img>",artifact:"node_modules",tool:"Node.js",bytes:42,age_days:61,stale:true,risk:"high"}]},
+ ai:{missing:0,rows:[{app:"Ollama",kind:"模型",bytes:89,files:3,drive:"D:",risk:"high",path:"<img>"}]}});
+assert.match(extra.devPanel.innerHTML,/建议复核/);
+assert.match(extra.aiPanel.innerHTML,/Ollama/);
+assert.doesNotMatch(extra.aiPanel.innerHTML+extra.devPanel.innerHTML,/<img>|NaN/);
+extra.riskFilter.value="protected";
+extra.riskFilter.onchange();
+assert.equal(extra.count.textContent,"2 / 3 项");
+extra.reset.onclick();
+assert.equal(extra.count.textContent,"3 / 3 项");

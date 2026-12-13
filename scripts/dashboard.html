@@ -65,6 +65,10 @@ td:last-child{grid-column:1/-1;max-width:none;min-width:0}td code{font-size:11px
 @media(max-width:850px){.timeseries{grid-template-columns:1fr;gap:18px}}
 @media(max-width:520px){.figures{grid-template-columns:1fr 1fr}.figures small{font-size:12px}}
 @media print{#trendDisk{border:0}.timeseries{grid-template-columns:1fr 1fr}.spark{break-inside:avoid}}
+.risk{font-size:12px;border-radius:5px;padding:2px 6px;white-space:nowrap;display:inline-block;margin-right:6px}
+.low{background:#d6f5e8;color:#006555}.medium{background:#fff2c1;color:#705100}.high{background:#ffead6;color:#873504}.protected{background:#fbe1e5;color:#912237}
+.item{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.item code{display:block;font-size:12px;color:var(--dim)}
+#clean{max-height:420px;overflow:auto}@media print{#clean{max-height:none}}
 </style>
 </head>
 <body>
@@ -84,13 +88,15 @@ td:last-child{grid-column:1/-1;max-width:none;min-width:0}td code{font-size:11px
 <section class="card"><div class="between"><h2>目录占用排行</h2><select id="switch" aria-label="排行磁盘"></select></div>
 <div class="bars" id="rank"></div><p class="muted">仅展示已统计的非空目录，最多 8 项。排除重复的子目录。条形长度以本组最大值为基准。</p></section>
 <section class="card"><div class="between"><h2>清理预览</h2><span class="tag good">未执行删除</span></div><div id="clean"></div>
-<div class="note">临时文件的递归结果已包含顶层。预览仅统计超过 30 天的候选文件，操作前请在 Skill 中重新核对。</div></section>
+<div class="note">临时文件的递归结果已包含顶层。默认先隔离，同盘隔离不会释放空间。请核对保留期和候选清单。</div></section>
 </div>
 <section id="dupes" class="card full" hidden></section>
+<section id="devPanel" class="card full" hidden></section>
+<section id="aiPanel" class="card full" hidden></section>
 <section class="card full" id="profile" hidden></section>
 <section class="card full">
 <div class="between"><h2>应用与目录明细</h2><span id="count" class="group" aria-live="polite"></span></div>
-<div class="tools"><input id="query" type="search" placeholder="搜索应用或数据类型" aria-label="搜索应用或数据类型"><select id="volume" aria-label="磁盘"></select><select id="category" aria-label="类别"></select><select id="sort" aria-label="排序"><option value="size">占用从高到低</option><option value="name">应用名称</option></select><button id="reset">重置</button></div>
+<div class="tools"><input id="query" type="search" placeholder="搜索应用或数据类型" aria-label="搜索应用或数据类型"><select id="volume" aria-label="磁盘"></select><select id="category" aria-label="类别"></select><select id="riskFilter" aria-label="建议风险"><option value="">全部风险</option><option value="low">低风险</option><option value="medium">一般风险</option><option value="high">较高风险</option><option value="protected">保护区域</option></select><select id="sort" aria-label="排序"><option value="size">占用从高到低</option><option value="name">应用名称</option></select><button id="reset">重置</button></div>
 <div class="scroll"><table><thead><tr><th>应用 / 目录</th><th>位置</th><th>识别依据</th><th>逻辑大小</th><th>建议与说明</th></tr></thead><tbody id="rows"></tbody></table></div>
 <p id="empty" hidden>没有匹配的目录，请更换筛选条件。</p>
 <p id="coverage" class="muted" style="margin-top:16px"></p>
@@ -185,23 +191,45 @@ function rank(){
  $("rank").innerHTML=bars(list.map(r=>({name:r.app+" · "+r.kind,size:r.size})));
 }
 $("switch").onchange=rank;rank();
+const riskNames={low:"低风险",medium:"一般风险",high:"较高风险",protected:"保护区域"};
+function badge(code){
+ const key=Object.hasOwn(riskNames,code)?code:"protected";
+ return '<span class="risk '+key+'">'+riskNames[key]+'</span>';
+}
+function item(r,title,description){
+ return '<div class="item"><div class="between"><div>'+badge(r.risk)+esc(title)+'</div><b>'+size(r.bytes)+'</b></div><p>'+esc(description)+'</p>'+(r.path?'<code>'+esc(r.path)+'</code>':'')+'</div>';
+}
+if(data.projects){
+ const p=data.projects;
+ $("devPanel").hidden=false;
+ $("devPanel").innerHTML='<div class="between"><h2>开发项目与构建产物</h2><b>'+num(p.projects)+' 个项目 · '+num(p.rows.length)+' 个目录</b></div><p>按源码修改时间提示复核，阈值 '+p.stale_days+' 天。跳过 '+p.skipped+' 项，读取异常 '+p.errors+' 项。</p>'+
+ (p.rows.map(r=>item(r,r.project+' · '+r.artifact,r.tool+' / '+(r.age_days==null?'源码活跃度未知':'最近源码修改距今 '+r.age_days+' 天')+(r.stale?' · 建议复核':'')+(r.partial?' · 部分统计':''))).join("")||'<p class="note">未发现符合项目标记的构建目录。</p>')+
+ '<p class="note">修改时间不能证明项目已废弃。请先核对依赖、私有包、构建脚本和未提交文件，不会自动删除。</p>';
+}
+if(data.ai){
+ const a=data.ai;
+ $("aiPanel").hidden=false;
+ $("aiPanel").innerHTML='<div class="between"><h2>AI 工具与运行环境</h2><b>'+num(a.rows.length)+' 项</b></div><p>仅分析目录占用。会话、插件和模型可能由多个项目共用。</p>'+
+ (a.rows.map(r=>item(r,r.app+' · '+r.kind,r.drive+(r.target?' → '+r.target:'')+' / '+(r.files==null?'未遍历链接或无法访问':num(r.files)+' 个文件')+(r.status==="partial"?' · 部分统计':''))).join("")||'<p class="note">未在常见位置发现数据。</p>')+
+ '<p class="muted">另有 '+a.missing+' 个候选位置未找到。此处与应用明细可能重叠。</p>';
+}
 const hasTree=data.cleanup.some(r=>!r.included&&r.key==="temp-tree"&&r.enabled);
 const enabled=data.cleanup.filter(r=>r.enabled&&(!r.included||!hasTree));
 const amount=enabled.reduce((a,r)=>a+r.size,0);
 $("clean").innerHTML='<div class="lead"><strong>'+ (enabled.length?size(amount):"暂无统计")+'</strong><span class="muted">可预览组的候选大小 · 已排除重复项</span></div>'+data.cleanup.map(r=>{
  const label=r.enabled?num(r.count)+" 项 · "+size(r.size):r.reason==="close_application"?"应用运行中":r.reason==="cannot_check_application"?"无法核实进程":"路径不适用";
- return '<div class="clean"><span>'+esc(r.title)+'</span><span>'+label+(r.errors?" · 部分跳过":"")+'</span></div>';
+ return '<div class="clean"><span>'+badge(r.risk)+esc(r.title)+' · '+num(r.days)+' 天</span><span>'+label+(r.errors?" · 部分跳过":"")+'</span></div>';
 }).join("");
 if(data.profile){
  const p=data.profile, panel=$("profile"); panel.hidden=false;
- panel.innerHTML='<div class="between"><h2>用户目录深度分析</h2><strong>'+size(p.size)+' · '+num(p.count)+' 个文件</strong></div><div class="bars">'+bars(p.groups.slice(0,6))+'</div><p class="muted">跳过链接或离线项 '+num(p.links)+' 个，读取失败 '+num(p.errors)+' 项，已去重 '+num(p.duplicates)+' 个硬链接。此视图与应用明细有重叠。</p><details><summary>大文件排行 · '+(data.private?"完整路径":"仅显示所属分组")+'</summary><ol>'+p.files.map(f=>'<li><b>'+size(f.size)+'</b>'+esc(f.name)+'</li>').join("")+'</ol></details>';
+ panel.innerHTML='<div class="between"><h2>用户目录深度分析</h2><strong>'+size(p.size)+' · '+num(p.count)+' 个文件</strong></div><div class="bars">'+bars(p.groups.slice(0,6))+'</div><p class="muted">跳过链接或离线项 '+num(p.links)+' 个，按配置排除 '+num(p.excluded||0)+' 项，读取失败 '+num(p.errors)+' 项，已去重 '+num(p.duplicates)+' 个硬链接。此视图与应用明细有重叠。</p><details><summary>大文件排行 · '+(data.private?"完整路径":"仅显示所属分组")+'</summary><ol>'+p.files.map(f=>'<li><b>'+size(f.size)+'</b>'+esc(f.name)+'</li>').join("")+'</ol></details>';
 }else if(data.profileUnavailable){$("profile").hidden=false;$("profile").textContent="用户目录不可用，已跳过深度分析。"}
 $("volume").innerHTML=options(volumes,"全部磁盘");
 $("category").innerHTML=options([...new Set(data.rows.map(r=>r.category))].sort(),"全部类别");
-const stateText={root_excluded:"已排除整盘",partial:"部分统计",link_or_offline:"链接或离线",unavailable:"无法访问",not_directory:"类型不符",remote_or_relative:"非本地路径"};
+const stateText={excluded:"排除目录",root_excluded:"已排除整盘",partial:"部分统计",link_or_offline:"链接或离线",unavailable:"无法访问",not_directory:"类型不符",remote_or_relative:"非本地路径"};
 function render(){
  const q=$("query").value.trim().toLowerCase(), vol=$("volume").value, cat=$("category").value;
- let list=data.rows.filter(r=>(!vol||vol===r.drive||vol===r.target)&&(!cat||r.category===cat)&&(r.app+" "+r.category+" "+r.kind).toLowerCase().includes(q));
+ let list=data.rows.filter(r=>(!$("riskFilter").value||r.risk===$("riskFilter").value)&&(!vol||vol===r.drive||vol===r.target)&&(!cat||r.category===cat)&&(r.app+" "+r.category+" "+r.kind).toLowerCase().includes(q));
  list.sort((a,b)=>$("sort").value==="name"?a.app.localeCompare(b.app,"zh-CN"):(b.size??-1)-(a.size??-1));
  $("count").textContent=list.length+" / "+data.rows.length+" 项";
  $("empty").hidden=!!list.length;
@@ -209,12 +237,12 @@ function render(){
  const location=esc(r.drive)+(r.target!=="—"?" → "+esc(r.target):"");
  const state=stateText[r.state];
  const path=r.path?'<code>'+esc(r.path)+(r.destination?" → "+esc(r.destination):"")+'</code>':"";
- return '<tr><td>'+esc(r.app)+'<small>'+esc(r.category)+' · '+esc(r.kind)+'</small>'+path+'</td><td>'+location+'</td><td>'+esc(r.evidence)+'</td><td><b>'+size(r.size)+'</b><small>'+(r.files==null?"":num(r.files)+" 个文件")+'</small></td><td>'+(state?'<span class="tag warn">'+state+(r.skipped?" · 跳过 "+num(r.skipped):"")+'</span> ':"")+(r.nested?'<span class="tag">含于上级</span> ':"")+esc(r.advice)+'</td></tr>';
+ return '<tr><td>'+esc(r.app)+'<small>'+esc(r.category)+' · '+esc(r.kind)+'</small>'+path+'</td><td>'+location+'</td><td>'+esc(r.evidence)+'</td><td><b>'+size(r.size)+'</b><small>'+(r.files==null?"":num(r.files)+" 个文件")+'</small></td><td>'+(state?'<span class="tag warn">'+state+(r.skipped?" · 跳过 "+num(r.skipped):"")+'</span> ':"")+(r.nested?'<span class="tag">含于上级</span> ':"")+badge(r.risk)+esc(r.advice)+'</td></tr>';
  }).join("");
 }
 $("query").oninput=render;
-for(const id of ["category","volume","sort"])$(id).onchange=render;
-$("reset").onclick=()=>{for(const id of ["category","volume","query"])$(id).value="";$("sort").value="size";render()};
+for(const id of ["category","volume","sort","riskFilter"])$(id).onchange=render;
+$("reset").onclick=()=>{for(const id of ["category","volume","query","riskFilter"])$(id).value="";$("sort").value="size";render()};
 $("print").onclick=()=>window.print();
 $("coverage").textContent="另有 "+data.missing+" 个候选位置未找到。常见位置仅供核对，不代表已确认安装。箭头指向链接目标；上级目录可能包含子项，勿直接相加。";
 render();
