@@ -1,4 +1,4 @@
-# 空间助手桌面预览版 2
+# 空间助手桌面预览版 3
 
 适用于安装了 Edge WebView2 运行时和 .NET Framework 4.8 的 x64 Windows 桌面。桌面组件内置独立的 CPython 3.14 运行时。当前为本地测试版，未进行代码签名，Windows 10 兼容性待实机验证。
 
@@ -9,7 +9,17 @@
 - 左下角的收起按钮隐藏到托盘。双击托盘图标重新打开。关闭窗口会退出，正在执行的数据操作需先完成。
 - 当前账户的桌面版和命令行共用 %LOCALAPPDATA%\WindowsSpaceCleanup 下的配置、趋势、操作日志及同一个每日监控任务。主题和语言单独保存在 desktop-v1.json。每日监控默认关闭，启用后会生成报告和历史记录，不能自动清理。切换安装位置前先移除旧任务。
 
-## 先设一个目标
+## 直接清理，不用填写目标
+
+首页默认“日常清理”。点“先检查”只核对符合条件的旧文件和下载候选，不会移走文件。每次展示一个建议。“为什么可以考虑？会影响系统吗？”会展开文件来源、判断依据、可能影响及恢复条件。日常模式默认连微信、企业微信和 QQ 日志都排除。
+
+- 没有继续使用这些文件的任务时，先看预览再决定。选择“有或不确定”会保护这类文件并复算。选择“到这里就好”会停止。保护项可在本次打开的程序中继续使用，退出后不会自动保存。
+- 同盘隔离不能给这个盘腾空间。可用来存放副本的盘只表示允许范围，不能替代设置中的隔离区。若两者不匹配，请先查看隔离区设置。有已用批次时不要直接搬动隔离区。
+- “自己挑选下载文件”按需展开。默认不选任何内容。只为自己认识、愿意移走的文件勾选，原来的引用和快捷方式可能失效。
+- 完成后先核对净变化。要放回文件，点“撤销这一步 · 先预览”，核对冲突和空间后单独确认，或进入恢复中心。恢复文件不能保证软件能继续中断的任务。
+- 桌面版使用本地检查和预先编写的解释。自然语言和多轮追问由配套 Codex Skill 支持。
+
+## 需要指定容量时
 
 在首页选择要腾空间的盘、额外腾出或最终可用、数值、单位和允许使用的其他盘。1 GB 等于十亿字节，1 GiB 等于 1,073,741,824 字节。在“范围与保护项”中可只看临时文件、日志或下载，也能保护特定文件夹。桌面表单离线运行，不需要 API Key。想用自然语言与多轮追问时，使用配套的 Codex Skill。
 
@@ -34,7 +44,7 @@
 在仓库根目录运行，使用标准 CPython 3.10+。构建需要 64 位 Windows 与 .NET Framework 的 C# 编译器。构建脚本校验依赖包的 SHA-256，指定已缓存的依赖目录后可离线构建。选择新的输出目录。
 
 ~~~powershell
-python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview2
+python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview3
 ~~~
 
 第三方声明见 runtime/LICENSE.txt、WebView2-LICENSE.txt 和 WebView2-NOTICE.txt。项目本身沿用 NOTICE.md。
@@ -44,8 +54,8 @@ python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-p
 使用普通账户，在 Windows 桌面运行。下面的示例假设临时目录位于 C 盘，D:\Tests 是另一 NTFS 卷上的现有目录。测试会在该目录保留一份独立解包的预览版及窗口截图，不会创建桌面快捷方式或安装计划任务。截图包含本机实时容量，请仅保存在本地。界面回归需要 Node.js、Edge 和 playwright-core，按仓库 CI 的方式设置 NODE_PATH。
 
 ~~~powershell
-python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview2 --scratch D:\Tests
-node desktop/tests/ui.cjs D:\Builds\wsc-preview2\app.html
+python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview3 --scratch D:\Tests
+node desktop/tests/ui.cjs D:\Builds\wsc-preview3\app.html
 ~~~
 
 第一条复核摘要、安装向导解包与重复安装保护、免安装版和解包结果一致性、启动、自带运行时及两个卷上的临时文件操作。第二条使用模拟的宿主消息，验证界面交互和网络请求。手动验收还需核对托盘交互、系统文件选择框、真实定时触发和通知。发布前按 docs/acceptance.md 另行完成各系统验证。

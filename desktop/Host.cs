@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Obj = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Desktop")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 sealed class Desktop : Form {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;

@@ -7,9 +7,20 @@
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
 [下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [目录树、导出与监控](docs/experience.md) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
+## 帮我清理一下 C 盘 · 本地预览
+
+在 Codex 中直接说“帮我清理一下 C 盘”。[日常清理](references/routine.md)不要求先输入容量。先说明本次能做什么、会影响什么、哪些无法确认，再让你决定是否预览。你可以说“为什么可以动？”“不确定，先留着”或“撤销刚才的清理”。聊天使用 Markdown 和普通回复，选择下载才按需打开本地窗口。
+
+```powershell
+python -B scripts/space.py goal --routine --source-drive C:
+python -B scripts/space.py goal --routine --only downloads --destination-drive D: --pick-downloads
+```
+
+两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 3。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
+
 ## 按目标腾空间 · 本地预览
 
-可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 2 使用同一套离线计算，桌面程序单独提供。此版本没有同步到公开预览下载页。
+可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 3 使用同一套离线计算，桌面程序单独提供。此版本没有同步到公开预览下载页。
 
 ```powershell
 python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat

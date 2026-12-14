@@ -14,7 +14,7 @@ NAME = "windows-space-cleanup"
 FILES = """VERSION SKILL.md README.md README.en.md NOTICE.md CHANGELOG.md SECURITY.md CONTRIBUTING.md
 agents/openai.yaml docs/experience.md docs/insights.md docs/preferences.md docs/preview.svg
 docs/planning.md docs/testing.md docs/stability.md references/migration.md examples/demo.py tools/benchmark.py
-scripts/staging.py scripts/goals.py references/goals.md scripts/english.py scripts/planner.py scripts/adapters.py scripts/audit.py scripts/cleanup.py scripts/dashboard.html scripts/duplicates.py
+scripts/staging.py scripts/goals.py scripts/guidance.py scripts/picker.py references/routine.md references/goals.md scripts/english.py scripts/planner.py scripts/adapters.py scripts/audit.py scripts/cleanup.py scripts/dashboard.html scripts/duplicates.py
 scripts/operations.py scripts/scanning.py scripts/migration.py scripts/monitoring.py scripts/preferences.py scripts/report.py scripts/schedule.ps1
 scripts/sheets.py scripts/space.py scripts/specialists.py scripts/trends.py scripts/vault.py scripts/views.py
 setup_skill.py""".split()

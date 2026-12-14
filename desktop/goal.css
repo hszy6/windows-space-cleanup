@@ -138,3 +138,86 @@
     flex-wrap: wrap;
   }
 }
+
+.line-guide,
+.choices {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.line-guide {
+  justify-content: space-between;
+  padding: 5px 0;
+}
+.line-guide .sentence {
+  font-size: 20px;
+  font-weight: 600;
+  gap: 12px;
+}
+.line-guide .sentence select {
+  font-size: 18px;
+  padding: 6px 10px;
+}
+.line-guide .primary {
+  font-size: 15px;
+  min-width: 126px;
+}
+.choices {
+  color: var(--sub);
+  font-size: 13px;
+}
+.choices select {
+  padding: 6px 10px;
+  font-weight: 550;
+  color: var(--text);
+}
+.impact {
+  background: linear-gradient(110deg, var(--tint), var(--bg));
+  border-radius: 14px;
+  padding: 18px;
+  display: grid;
+  gap: 11px;
+}
+.impact .actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.impact .row,
+.impact h3 {
+  flex-wrap: wrap;
+}
+.impact b {
+  color: var(--ink);
+}
+.impact p,
+.explanation p,
+#guide-files p {
+  line-height: 1.75;
+  color: var(--text);
+}
+.explanation[open] p,
+#guide-files[open] p {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.explanation,
+#guide-files {
+  padding: 12px 15px;
+  background: var(--card);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.explanation summary,
+#guide-files summary,
+#goal-result summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 560;
+}
+#goal-result .row {
+  flex-wrap: wrap;
+}
+#goal-result .row > .actions:empty {
+  display: none;
+}

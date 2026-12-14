@@ -164,7 +164,7 @@ function rail() {
     `<div class="brand">${logo}<div>${t('空间助手', 'Space')}<small>Space Cleanup</small></div></div>
     ${nav(['home', 'tree'])}<div class="section">${t('空间管理', 'Tools')}</div>${nav(['clean', 'move', 'dup'])}
     <div class="section">${t('维护与保护', 'Maintenance')}</div>${nav(['trend', 'recover'])}
-    <div class="foot">${nav(['settings', 'tray'])}<div class="local"><i class="dot"></i>${t('本地运行', 'Local')} · Preview 2</div></div>`;
+    <div class="foot">${nav(['settings', 'tray'])}<div class="local"><i class="dot"></i>${t('本地运行', 'Local')} · Preview 3</div></div>`;
 }
 
 let current = null,
@@ -260,8 +260,8 @@ function home() {
   return (
     heading(
       t(
-        '先定目标，再核对能腾出的空间。每一步由你确认。',
-        'Set a goal, review the estimate and confirm each step.',
+        '先检查，再看影响。每一步都由你确认。',
+        'Check first. Review the impact before confirming each step.',
       ),
       refresh() + btn('inventory', t('扫描常用目录', 'Scan app folders'), 'scan'),
     ) +
@@ -823,7 +823,7 @@ function settings() {
       btn('save', t('保存设置', 'Save preferences'), 'check', 'primary'),
     )}</form>` +
     scheduleView() +
-    `<p>Windows Space Cleanup · Desktop Preview 2 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
+    `<p>Windows Space Cleanup · Desktop Preview 3 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
   );
 }
 function render() {
@@ -938,6 +938,8 @@ function preview(args) {
       const v = args.verb,
         irreversible = v === 'release' || v === 'purge';
       let info = compare(d);
+      const advice = args.verb === 'goal-step' ? mission.report?.guidance?.[args.step] : null;
+      if (advice) info = note(advice.impact, true) + note(advice.recovery) + info;
       if (d.action === 'stage')
         info += note(
           t(
@@ -1009,7 +1011,12 @@ function apply() {
       state.tree = null;
       state.dupes = null;
       invalidateGoal();
-      if (d.target != null) {
+      if (d.measured_drives) {
+        for (const [drive, stats] of Object.entries(d.measured_drives))
+          if (state.drives[drive]) state.drives[drive] = stats;
+      }
+      const measured = d.target != null || d.mode === 'routine';
+      if (measured) {
         mission.receipt = d;
         for (const [k, disk] of Object.entries(state.drives))
           if (k.startsWith(d.source)) {
@@ -1021,7 +1028,7 @@ function apply() {
       render();
       modal(
         t('操作结果', 'Result'),
-        (d.target != null ? goalReceipt(d) : '') +
+        (measured ? goalReceipt(d) : '') +
           compare(d) +
           (d.status === 'partial'
             ? note(
@@ -1152,6 +1159,7 @@ function action(op, v) {
   if (op === 'theme' || op === 'language') {
     const value = { language: state.lang, theme: state.theme, [op]: v };
     return request('appearance', { value }, () => {
+      if (state.lang !== value.language) invalidateGoal();
       state.lang = value.language;
       state.theme = value.theme;
       render();

@@ -3,7 +3,7 @@
 const mission = {
   source: 'C:',
   dest: null,
-  mode: 'extra',
+  mode: 'routine',
   amount: '20',
   unit: 'GB',
   only: 'all',
@@ -18,7 +18,7 @@ const mission = {
 function goalSize(bytes) {
   const unit = mission.unit,
     f = unit === 'GB' ? 1e9 : 2 ** 30;
-  return Math.abs(bytes) > 0 && Math.abs(bytes) < f * 0.01
+  return Math.abs(bytes) > 0 && Math.abs(bytes) < f
     ? size(bytes)
     : (bytes / f).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + unit;
 }
@@ -53,7 +53,10 @@ function goalForm() {
     archives: t('压缩包', 'Archives'),
     video: t('视频', 'Videos'),
   };
-  const sentence = `<div class="sentence"><span>${t('我希望', 'I want')}</span>
+  const routine = mission.mode === 'routine';
+  const sentence = routine
+    ? routineSentence(drives, other)
+    : `<div class="sentence"><span>${t('我希望', 'I want')}</span>
  ${goalSelect(
    'source',
    drives.map((d) => [d, d]),
@@ -62,6 +65,7 @@ function goalForm() {
  ${goalSelect(
    'mode',
    [
+     ['routine', t('日常清理', 'Everyday review')],
      ['extra', t('额外腾出', 'to free another')],
      ['final', t('最终可用', 'to have free')],
    ],
@@ -98,7 +102,7 @@ function goalForm() {
  </div><div class="guard-options">${Object.entries(guard)
    .map(
      ([v, name]) =>
-       `<label><input type="checkbox" data-protect="${v}" ${mission.protect.includes(v) ? 'checked' : ''}>${esc(name)}</label>`,
+       `<label><input type="checkbox" data-protect="${v}" ${routine && ['wechat', 'wecom', 'qq'].includes(v) ? 'checked disabled' : mission.protect.includes(v) ? 'checked' : ''}>${esc(name)}</label>`,
    )
    .join('')}</div>
  ${mission.exclude.map((p, i) => row(pathText(p), btn('goalRemove', t('移除保护', 'Remove'), 'close', 'small', i))).join('')}
@@ -106,7 +110,7 @@ function goalForm() {
  <p>1 GB = 1,000,000,000 B · 1 GiB = 1,073,741,824 B</p></div></details>`;
   return (
     panel(
-      `<div class="row"><h2 class="cell">${icon('trend', 20)}${t('我的空间目标', 'My space goal')}</h2><small>${t('本机计算 · 先预览，后确认', 'Local only · Review before applying')}</small></div>` +
+      `<div class="row"><h2 class="cell">${icon('trend', 20)}${routine ? t('日常清理', 'Everyday review') : t('我的空间目标', 'My space goal')}</h2><small>${t('本机计算 · 先预览，后确认', 'Local only · Review before applying')}</small></div>` +
         sentence +
         locked +
         filters,
@@ -122,6 +126,7 @@ function goalReason(key, r) {
         '下载目录在 ' + r.downloads_drive + ' 盘，暂存其中的文件无法给 ' + r.source + ' 盘腾空间。',
         'Downloads are on ' + r.downloads_drive + ' and cannot free space on ' + r.source + '.',
       ),
+      deferred: t('本轮先看其他项目，这一项暂缓。', 'Deferred while reviewing another step.'),
       nothing_eligible: t(
         '在当前范围、保护项和大小下限内，没有找到符合条件的文件。',
         'No eligible files under this scope, protection list and size filter.',
@@ -132,8 +137,14 @@ function goalReason(key, r) {
       ),
       unavailable_drive: t('指定盘不可用或不符合要求。', 'A selected drive is unavailable.'),
       protected_scope: t('所选范围已受保护，未放宽限制。', 'The selected scope is protected.'),
-      same_drive: t('隔离区与源盘相同，无法立即腾空间。', 'Same-drive quarantine cannot free space.'),
-      not_allowed: t('隔离区不在允许使用的盘上。', 'Vault is not on an allowed drive.'),
+      same_drive: t(
+        '副本会放在同一个盘里，移过去也腾不出空间。要腾空间，可以到设置里查看隔离区的位置。',
+        'Same-drive quarantine cannot free space.',
+      ),
+      not_allowed: t(
+        '当前隔离区不在你允许存放副本的盘上，这批文件会留在原处。',
+        'Vault is not on an allowed drive.',
+      ),
       above_capacity: t('目标超过磁盘总容量。', 'Goal exceeds physical capacity.'),
       unverified: t('无法完整核实，或应用正在运行。', 'Incomplete scan or app in use.'),
       short_space: t(
@@ -155,27 +166,33 @@ function goalReason(key, r) {
   );
 }
 function goalReceipt(d) {
+  if (d.mode === 'routine') return routineReceipt(d);
   const initialGap = Math.max(0, d.target - d.baseline);
   const progress =
     d.progress_percent ??
     (initialGap ? Math.max(0, Math.min(100, Math.floor((100 * d.since_start) / initialGap))) : 100);
-  return panel(
-    row(
-      `<h2>${t('操作后实测', 'Measured result')} · ${progress}%</h2>`,
-      btn('page', t('查看恢复批次', 'View recovery'), 'recover', 'small', 'recover'),
-    ) +
-      `<div class="goal-metrics">${[
-        [t('本步净变化', 'Step change'), d.net_change],
-        [t('现有可用', 'Available'), d.free_after],
-        [t('仍需释放', 'Still needed'), d.remaining],
-      ]
-        .map(([key, n]) => `<div><small>${key}</small><b>${goalSize(n)}</b></div>`)
-        .join('')}</div>
+  return (
+    panel(
+      row(
+        `<h2>${t('操作后实测', 'Measured result')} · ${progress}%</h2>`,
+        btn('page', t('查看恢复批次', 'View recovery'), 'recover', 'small', 'recover'),
+      ) +
+        `<div class="goal-metrics">${[
+          [t('本步净变化', 'Step change'), d.net_change],
+          [t('现有可用', 'Available'), d.free_after],
+          [t('仍需释放', 'Still needed'), d.remaining],
+        ]
+          .map(([key, n]) => `<div><small>${key}</small><b>${goalSize(n)}</b></div>`)
+          .join('')}</div>
  <p>${d.achieved ? t('已经达标。', 'Goal met.') : t('尚未达标，请按原目标重新计算。', 'Recalculate the same goal to continue.')} ${t('净变化包含期间的其他写入。', 'Net change includes other disk activity.')}</p>`,
-    'stack',
+      'stack',
+    ) +
+    growthTip(d) +
+    restoreShortcut(d)
   );
 }
 function goalResult(r) {
+  if (r.mode === 'routine') return routineResult(r);
   const warnings = [...new Set([...r.warnings, ...r.skipped.map((x) => x.reason)])];
   const pct = r.gap ? Math.min(100, Math.floor((100 * r.immediate) / r.gap)) : 100;
   const metrics = [
@@ -187,6 +204,7 @@ function goalResult(r) {
   const steps = r.steps
     .map((s) => {
       const download = s.key === 'downloads';
+      const a = r.guidance?.[s.key];
       const reason = download
         ? t('仅暂存本次勾选且计入的文件。', 'Only checked and included files.')
         : t(
@@ -194,7 +212,7 @@ function goalResult(r) {
             'Past ' + s.days + ' days of retention. Quarantine on another drive.',
           );
       return `<div class="recommend"><div><h3>${esc(download ? t('下载暂存', 'Stage downloads') : groupName(s.key))} · ${s.count} ${t('项', 'items')} → ${esc(s.destination)} ${tag(s.risk)}</h3>
-  <p>${reason} ${t('还原需原盘有余量，遇同名跳过。', 'Restore needs source space. Conflicts skipped.')}</p></div>
+  <p>${a ? esc(a.impact) : reason} ${t('还原需原盘有余量，遇同名跳过。', 'Restore needs source space. Conflicts skipped.')}</p>${explanation(a)}</div>
   <b>${goalSize(s.bytes)}</b>${btn('goalStep', t('预览此步', 'Review'), '', 'small', s.key)}</div>`;
     })
     .join('');
@@ -259,7 +277,7 @@ function goalSpec() {
     source: mission.source,
     allowed: mission.dest ? [mission.dest] : [],
     mode: mission.mode,
-    amount: mission.amount + mission.unit,
+    ...(mission.mode === 'routine' ? {} : { amount: mission.amount + mission.unit }),
     only: mission.only,
     minimum: Number(mission.minimum),
     protect: [...mission.protect],
@@ -302,6 +320,26 @@ function goalScan(keepPlace = false) {
   );
 }
 function goalAction(op, v) {
+  if (op === 'goalStop') {
+    invalidateGoal(true);
+    render();
+    toast(t('已停止，没有移动文件。', 'Review stopped. No files moved.'));
+    return;
+  }
+  if (op === 'goalKeep') {
+    const r = mission.report;
+    if (!r?.steps.some((s) => r.guidance[s.key]?.skip === v)) return;
+    if (!mission.protect.includes(v)) mission.protect.push(v);
+    invalidateGoal();
+    render();
+    return goalScan();
+  }
+  if (op === 'goalUndo') {
+    const d = mission.receipt;
+    if (!d || !restoreShortcut(d)) return;
+    if ($('#modal').open) $('#modal').close();
+    return preview({ verb: d.restore_action, batch: d.batch });
+  }
   if (op === 'goal') return goalScan();
   if (op === 'goalStep' && mission.report)
     return preview({ verb: 'goal-step', step: v, goal: goalSpec() });
@@ -325,6 +363,7 @@ document.addEventListener(
   'toggle',
   (e) => {
     if (e.target.id === 'goal-options') mission.open = e.target.open;
+    if (e.target.id === 'guide-files' && e.target.isConnected) mission.openDownloads = e.target.open;
   },
   true,
 );
@@ -333,6 +372,10 @@ document.addEventListener('input', ({ target: el }) => {
   if (k) {
     mission[k] = el.value;
     invalidateGoal(['source', 'mode', 'unit', 'amount'].includes(k));
+    if (k === 'mode') {
+      mission.openDownloads = false;
+      render();
+    }
     if (k === 'source') {
       mission.dest = null;
       render();

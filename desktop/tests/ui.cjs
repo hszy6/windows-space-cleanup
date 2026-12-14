@@ -97,6 +97,43 @@ async function main() {
               break;
             case 'goal': {
               const checked = q.goal.selected.includes('a'.repeat(64));
+              if (q.goal.mode === 'routine') {
+                const key = checked ? 'downloads' : q.goal.protect.includes('temp') ? null : 'temp';
+                result = {
+                  mode: 'routine',
+                  current: 140 * g,
+                  source: 'C:',
+                  volume: 'fake',
+                  baseline: 140 * g,
+                  projected: (key ? 141 : 140) * g,
+                  warnings: [],
+                  skipped: [],
+                  files: [
+                    {
+                      id: 'a'.repeat(64),
+                      bytes: g,
+                      path: fakeName,
+                      kind: 'archives',
+                      checked,
+                      included: checked,
+                    },
+                  ],
+                  steps: key ? [{ key, bytes: g, count: 1, destination: 'D:' }] : [],
+                  guidance: key
+                    ? {
+                        [key]: {
+                          meaning: 'Sample meaning',
+                          evidence: fakeName,
+                          question: 'Continue a download?',
+                          impact: 'Potential impact',
+                          recovery: 'Keep copies',
+                          skip: key,
+                        },
+                      }
+                    : {},
+                };
+                break;
+              }
               result = {
                 source: 'C:',
                 baseline: 140 * g,
@@ -121,6 +158,11 @@ async function main() {
             }
             case 'preview':
               window.goalPreview = q.verb === 'goal-step';
+              window.routine = window.goalPreview && q.goal.mode === 'routine';
+              if (window.routine && q.step === 'temp') {
+                result = { action: 'quarantine', canApply: true, group: 'temp', count: 1, bytes: g };
+                break;
+              }
               if (window.goalPreview) {
                 result = {
                   action: 'stage',
@@ -140,6 +182,22 @@ async function main() {
               };
               break;
             case 'apply':
+              if (window.routine) {
+                result = {
+                  mode: 'routine',
+                  source: 'C:',
+                  net_change: g,
+                  free_after: 141 * g,
+                  free_before: 140 * g,
+                  restore_action: 'restore',
+                  batch: 'c'.repeat(32),
+                  status: 'complete',
+                  moved: 1,
+                  retained: 0,
+                  growth: { samples: 5, used_increase: g },
+                };
+                break;
+              }
               result = window.goalPreview
                 ? {
                     action: 'stage',
@@ -325,13 +383,56 @@ async function main() {
     await hit('batch', 'unstage:' + 'b'.repeat(32));
     assert.match(await page.locator('#modal').innerText(), /keeps staged copies/);
     await hit('close');
+    await go('home');
+    await page.selectOption('[data-goal=mode]', 'routine');
+    await hit('goal');
+    assert.equal((await getGoal()).amount, undefined);
+    assert.equal(await page.locator('[data-goal=amount]').count(), 0);
+    await page.locator('.explanation summary').click();
+    assert.match(await text(), /Sample meaning/);
+    assert.equal(await page.locator('.explanation img').count(), 0);
+    const beforeKeep = await page.evaluate(() => window.requests.filter((q) => q.op === 'apply').length);
+    await hit('goalKeep', 'temp');
+    assert((await getGoal()).protect.includes('temp'));
+    assert.equal((await getGoal()).baseline, 140 * 2 ** 30);
+    assert.equal(await page.locator('[data-action=goalStep]').count(), 0);
+    await page.locator('#guide-files summary').click();
+    assert.equal(await page.locator('[data-download]').isChecked(), false);
+    await page.locator('[data-download]').click();
+    await page.waitForSelector('[data-action=goalStep]');
+    assert.deepEqual((await getGoal()).selected, ['a'.repeat(64)]);
+    await hit('goalKeep', 'downloads');
+    assert.deepEqual((await getGoal()).selected, []);
+    await hit('goalStop');
+    assert.equal(
+      await page.evaluate(() => window.requests.filter((q) => q.op === 'apply').length),
+      beforeKeep,
+    );
+    if (!(await page.locator('#goal-options').evaluate((el) => el.open)))
+      await page.locator('#goal-options summary').click();
+    await page.locator('[data-protect=temp]').click();
+    await hit('goal');
+    await hit('goalStep', 'temp');
+    assert.match(await page.locator('#modal').innerText(), /Potential impact/);
+    await hit('apply');
+    assert.match(await page.locator('#modal').innerText(), /Usage grew/);
+    await page.locator('#modal [data-action=goalUndo]').click();
+    await page.waitForSelector('#modal[open] [data-action=apply]');
+    const restore = await page.evaluate(() => window.requests.filter((q) => q.op === 'preview').at(-1));
+    assert.equal(restore.verb, 'restore');
+    assert.equal(restore.batch, 'c'.repeat(32));
+    assert.equal(
+      await page.evaluate(() => window.requests.filter((q) => q.op === 'apply').length),
+      beforeKeep + 1,
+    );
+    await hit('close');
     await hit('tray');
     assert.equal(await page.evaluate(() => window.requests.at(-1).op), 'tray');
     assert.equal(await page.evaluate(() => Boolean(window.unexpected)), false);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log(
-      'PASS offline Edge: 8 views, 3 viewport widths, goals, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
+      'PASS offline Edge: 8 views, 3 viewport widths, goals, everyday review, explanations, uncertainty, undo preview, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
     );
   } finally {
     await browser.close();

@@ -165,6 +165,40 @@ class Tests(unittest.TestCase):
             self.assertEqual(self.sample.read_bytes(), b"test data")
             self.assertEqual(e.handle(dict(op="recovery"))["summary"]["bytes"], 0)
 
+    @unittest.skipUnless(os.getenv("WSC_TEST_TARGET"), "second NTFS volume required")
+    def test_routine_explanation_and_undo(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["WSC_TEST_TARGET"]) as tmp:
+            cfg = dict(e.preferences.defaults(), quarantine_dir=str(Path(tmp) / "isolated"))
+            self.sample.write_bytes(b"T" * 12000)
+            q = dict(
+                mode="routine", only="temp", source=self.folder.drive, allowed=[Path(tmp).drive]
+            )
+            with (
+                patch.object(e.staging, "downloads", return_value=self.folder / "Other downloads"),
+                patch.object(e.preferences, "load", return_value=cfg),
+                patch("time.time", return_value=time.time() + 33 * 86400),
+            ):
+                data = e.handle(dict(op="goal", goal=q, lang="zh"))
+                self.assertIsNone(data["target"])
+                self.assertIn("无法确定", data["guidance"]["temp"]["meaning"])
+                self.assertFalse(e.operations.home().exists())
+                q.update(baseline=data["baseline"], volume=data["volume"])
+                r = e.handle(dict(op="goal", goal=dict(q, protect=["temp"])))
+                self.assertFalse(r["steps"])
+                req = dict(op="preview", verb="goal-step", goal=q, step="temp")
+                p = e.handle(req)
+                self.assertTrue(self.sample.exists())
+                d = e.handle(req, token=p["token"])
+                self.assertEqual(d["restore_action"], "restore")
+                self.assertEqual(d["net_change"], d["free_after"] - d["free_before"])
+                request = dict(op="preview", verb=d["restore_action"], batch=d["batch"])
+                restore = e.handle(request)
+                self.assertFalse(self.sample.exists())
+                restored = e.handle(request, token=restore["token"])
+                self.assertEqual(restored["completed"], 1)
+                self.assertIn(self.folder.anchor, restored["measured_drives"])
+                self.assertEqual(self.sample.read_bytes(), b"T" * 12000)
+
     def test_goal_does_not_write_or_infer_files(self):
         with patch.object(e.staging, "downloads", return_value=self.data):
             q = dict(mode="extra", amount="1GB", only="downloads", source=self.folder.drive)

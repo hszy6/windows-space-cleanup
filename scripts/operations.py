@@ -105,6 +105,7 @@ def transaction(action, group=None):
                 "removed",
                 "completed",
                 "skipped",
+                "restore_action",
                 "free_before",
                 "free_after",
                 "logical_bytes",

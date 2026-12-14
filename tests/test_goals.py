@@ -560,3 +560,190 @@ class CrossVolume(unittest.TestCase):
             self.assertEqual(r["downloads_drive"], self.other.drive)
             self.assertIn("downloads_elsewhere", r["warnings"])
             self.assertEqual(r["immediate"], 0)
+
+    def test_routine_does_not_invent_a_target(self):
+        q = dict(self.q, mode="routine")
+        with self.assertRaises(ValueError):
+            goals.plan(q, self.cfg)
+        q.pop("amount")
+        r = goals.plan(q, self.cfg)
+        self.assertTrue(r["read_only"])
+        self.assertIsNone(r["target"])
+        self.assertIsNone(r["gap"])
+        self.assertIsNone(r["achieved"])
+        self.assertEqual(r["pending_bytes"], M)
+        self.assertEqual(r["immediate"], 0)
+        self.assertTrue({"wechat", "wecom", "qq"} <= set(r["protect"]))
+        self.assertFalse(operations.home().exists())
+
+    def test_routine_preview_undo(self):
+        self.old_files()
+        self.q.pop("amount")
+        r = self.scan(mode="routine")
+        self.assertEqual([s["key"] for s in r["steps"]], ["temp"])
+        self.assertIn("30", r["guidance"]["temp"]["evidence"])
+        self.assertIn("无法确定", r["guidance"]["temp"]["meaning"])
+        self.assertIn("暂停", r["guidance"]["temp"]["question"])
+        preview = self.step("temp")
+        self.assertTrue((self.old / "a.tmp").exists())
+        result = self.step("temp", preview["token"])
+        self.assertEqual(result["mode"], "routine")
+        self.assertIsNone(result["progress_percent"])
+        self.assertEqual(result["restore_action"], "restore")
+        self.assertEqual(operations.history()[0]["restore_action"], "restore")
+        batch = result["batch"]
+        check = vault.manage("restore", batch, self.cfg)
+        self.assertEqual(vault.manage("restore", batch, self.cfg, check["token"])["completed"], 1)
+        self.assertTrue((self.old / "a.tmp").exists())
+
+    def test_routine_skip_discards_old_permission(self):
+        self.old_files()
+        self.q.pop("amount")
+        card = self.scan(mode="routine")["guidance"]["temp"]
+        token = self.step("temp")["token"]
+        r = self.scan(protect=[card["skip"]])
+        self.assertFalse(r["steps"])
+        self.assertFalse(r["guidance"])
+        with self.assertRaises(ValueError):
+            self.step("temp", token)
+        self.assertTrue((self.old / "a.tmp").exists())
+
+    def test_routine_cli_redacts_selection_and_cancels(self):
+        from argparse import ArgumentParser
+
+        import picker
+
+        parser = ArgumentParser()
+        goals.register(parser.add_subparsers(dest="action"))
+        args = [
+            "goal",
+            "--routine",
+            "--only",
+            "downloads",
+            "--min-mib",
+            "1",
+            "--source-drive",
+            self.first.drive,
+        ]
+
+        def run(*more):
+            return goals.cli(parser.parse_args([*args, *more]), self.cfg)
+
+        with self.assertRaises(ValueError):
+            run("--pick-downloads")
+        r = run()
+        self.assertNotIn("files", r)
+        self.assertEqual(r["pending_bytes"], M)
+        self.assertNotIn(str(self.root), str(r))
+        chosen = ["--destination-drive", self.other.drive, "--pick-downloads"]
+        with patch.object(picker, "choose", return_value=[]):
+            cancelled = run(*chosen)
+            self.assertEqual(cancelled["picker"], "cancelled")
+            self.assertFalse(cancelled["steps"])
+        with patch.object(picker, "choose", side_effect=lambda v: [v["files"][0]["id"]]):
+            selected = run(*chosen)
+            self.assertEqual(selected["picker"], "selected")
+            self.assertIn("downloads", selected["guidance"])
+            self.assertEqual(len(selected["selected"]), 1)
+            self.assertEqual(selected["immediate"], M)
+            self.assertNotIn("token", selected)
+            self.assertTrue(self.p.exists())
+            with self.assertRaises(ValueError):
+                run(*chosen, "--select", selected["selected"][0])
+
+    def test_routine_pick_refresh_fails_closed(self):
+        import picker
+
+        self.q.pop("amount")
+        self.q["mode"] = "routine"
+
+        def changed(report):
+            self.p.write_bytes(b"changed")
+            return [report["files"][0]["id"]]
+
+        with patch.object(picker, "choose", side_effect=changed), self.assertRaises(ValueError):
+            goals.pick(self.q, self.cfg)
+        with patch.object(picker, "choose", side_effect=AssertionError):
+            self.assertEqual(
+                goals.pick(dict(self.q, protect=["downloads"]), self.cfg)["picker"], "unavailable"
+            )
+        self.assertTrue(self.p.exists())
+
+    def test_routine_only_user_selected_items(self):
+        self.old_files()
+        self.q.pop("amount")
+        self.q.update(mode="routine", only="all")
+        r = self.choose()
+        self.assertEqual(r["immediate"], M)
+        self.assertEqual([s["key"] for s in r["steps"]], ["downloads"])
+        self.assertEqual(r["skipped"][0]["reason"], "deferred")
+        d = self.step(token=self.step()["token"])
+        self.assertEqual(d["restore_action"], "unstage")
+        self.assertEqual(d["net_change"], d["free_after"] - d["free_before"])
+        b = d["batch"]
+        self.assertEqual(self.restore(b, self.restore(b)["token"])["completed"], 1)
+
+
+class CardTests(unittest.TestCase):
+    def test_known_rules_have_evidence_and_impact(self):
+        for key in [*cleanup.ALL, "downloads"]:
+            for lang in ["en", "zh"]:
+                row = goals.guidance.explain({"key": key, "days": 41}, lang)
+                self.assertTrue(
+                    all(
+                        row.get(k)
+                        for k in ["meaning", "evidence", "question", "skip", "impact", "recovery"]
+                    )
+                )
+                if key != "downloads":
+                    self.assertIn("41", row["evidence"])
+                self.assertIn(row["skip"], goals.PROTECT)
+
+    def test_routine_one_low_risk_step_only(self):
+        rows = [
+            dict(key=k, risk=r, bytes=b, destination="D:", required=b + M)
+            for k, r, b in [
+                ("dumps", "medium", 9 * G),
+                ("npm-logs", "low", 5 * G),
+                ("temp", "low", 2 * G),
+            ]
+        ]
+        result = goals.allocate(
+            dict(budgets={"D:": 20 * G}, total=100 * G, current=20 * G, gap=None, warnings=[]),
+            rows,
+            [],
+            dict(mode="routine", selected=[]),
+        )
+        self.assertEqual([s["key"] for s in result["steps"]], ["npm-logs"])
+        self.assertEqual(result["immediate"], 5 * G)
+        self.assertEqual(len(result["skipped"]), 2)
+        self.assertIsNone(result["remaining"])
+
+    def test_picker_uses_shared_budget(self):
+        import picker
+
+        rows = [dict(id=key * 64, bytes=3 * G, required=3 * G + M) for key in "ab"]
+        r = dict(budgets={"D:": 5 * G}, mode="routine", current=G, total=30 * G, files=rows)
+        ids = [row["id"] for row in rows]
+        self.assertEqual(picker.estimate(r, [])["included"], [])
+        self.assertEqual(picker.estimate(r, ids[:1])["bytes"], 3 * G)
+        self.assertIn("short_space", picker.estimate(r, ids)["warnings"])
+        self.assertEqual(
+            picker.estimate(dict(r, mode="extra", gap=2 * G), ids)["included"], ids[:1]
+        )
+        self.assertNotIn("checked", r["files"][0])
+
+    def test_growth_is_optional_and_not_attributed(self):
+        cfg = preferences.defaults()
+
+        def tip(values):
+            with patch.object(goals.guidance.trends, "history", return_value=values):
+                return goals.guidance.growth("C:", 100 * G, 30 * G, cfg)
+
+        self.assertIsNone(tip(dict(error="unavailable")))
+        series = dict(points=[dict(time=i) for i in range(4)], delta=5 * G, rate=None)
+        self.assertIsNone(tip(dict(volumes={"C:": series})))
+        series.update(rate=4)
+        self.assertEqual(
+            tip(dict(volumes={"C:": series})), dict(used_increase=5 * G, samples=4, since=0)
+        )

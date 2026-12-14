@@ -10,6 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import cleanup
+import guidance
 import migration as mg
 import operations
 import planner
@@ -64,10 +65,15 @@ def normalize(q):
     only = q.get("only", "all")
     minimum = q.get("minimum", 100)
     require(
-        mode in ("extra", "final") and only in CATEGORIES, "Choose extra or final and a valid scope"
+        mode in ("extra", "final", "routine") and only in CATEGORIES,
+        "Choose a valid goal and scope",
     )
+    routine = mode == "routine"
+    require(not routine or q.get("amount") is None, "Routine review takes no target amount")
     require(type(minimum) is int and 1 <= minimum <= 1048576, "Invalid MiB filter")
     protected = set(q.get("protect", []))
+    if routine:
+        protected.update(("wechat", "wecom", "qq"))
     require(protected.issubset(PROTECT), "Unknown protection. Clarify or exclude its path.")
     selected = q.get("selected", [])
     require(
@@ -87,7 +93,7 @@ def normalize(q):
         source=source,
         allowed=drives,
         mode=mode,
-        amount=amount(q.get("amount")),
+        amount=None if routine else amount(q.get("amount")),
         only=only,
         minimum=minimum,
         protect=sorted(set(DEFAULTS) | protected),
@@ -203,8 +209,10 @@ def measure(spec, cfg):
     require(spec["volume"] in (None, volume), "Disk changed. Start a new goal.")
     baseline = disk["free"] if spec["baseline"] is None else spec["baseline"]
     require(baseline <= disk["total"], "Invalid starting capacity")
-    target = spec["amount"] + (baseline if spec["mode"] == "extra" else 0)
-    gap = max(0, target - disk["free"])
+    target = spec["amount"]
+    if spec["mode"] == "extra":
+        target += baseline
+    gap = None if target is None else max(0, target - disk["free"])
     budgets = {}
     warnings = []
     for d in spec["allowed"]:
@@ -215,9 +223,9 @@ def measure(spec, cfg):
             budgets[d] = max(0, dest["free"] - math.ceil(dest["total"] * cfg["warn_free"] / 100))
         except (ValueError, OSError):
             warnings.append("unavailable_drive")
-    if not budgets and gap:
+    if not budgets and gap != 0:
         warnings.append("no_destination")
-    if target > disk["total"]:
+    if target is not None and target > disk["total"]:
         warnings.append("above_capacity")
     return dict(
         source=source,
@@ -243,7 +251,8 @@ def measure(spec, cfg):
 def allocate(result, groups, files, spec):
     budgets = result["budgets"].copy()
     available = result["total"] - result["current"]
-    gap = result["gap"]
+    routine = spec["mode"] == "routine"
+    gap = available if routine else result["gap"]
     selected = set(spec["selected"])
     require(selected <= {f["id"] for f in files}, "Selection changed or protected. Scan again.")
     steps = []
@@ -258,7 +267,8 @@ def allocate(result, groups, files, spec):
             g["bytes"] for g in groups if g["risk"] == "low" and not g.get("reason") and g != top
         )
         use_tree = (
-            not tree.get("reason")
+            (not routine or top.get("reason"))
+            and not tree.get("reason")
             and tree["bytes"] > top["bytes"]
             and tree["required"] <= budgets.get(tree["destination"], 0)
             and top["bytes"] + other < gap
@@ -268,7 +278,9 @@ def allocate(result, groups, files, spec):
         d = item.get("destination")
         reason = item.get("reason")
         if not reason:
-            if immediate >= gap:
+            if routine and (steps or selected):
+                reason = "deferred"
+            elif immediate >= gap:
                 reason = "not_needed"
             elif item["required"] > budgets.get(d, 0):
                 reason = "short_space"
@@ -316,19 +328,19 @@ def allocate(result, groups, files, spec):
         files=files,
         immediate=immediate,
         projected=result["current"] + immediate,
-        remaining=max(0, gap - immediate),
-        achieved=gap == 0,
+        remaining=None if routine else max(0, gap - immediate),
+        achieved=None if routine else gap == 0,
         pending=sum(not r["checked"] for r in files),
     )
     return result
 
 
-def plan(q, cfg, private=False):
+def plan(q, cfg, private=False, lang="zh"):
     spec = normalize(q)
     result = measure(spec, cfg)
     rows = []
     files = []
-    if result["gap"]:
+    if result["gap"] != 0:
         if spec["only"] in spec["protect"]:
             result["warnings"].append("protected_scope")
         if spec["only"] != "downloads":
@@ -357,14 +369,14 @@ def plan(q, cfg, private=False):
             row.pop("path")
     report = allocate(result, rows, files, spec)
     if (
-        result["gap"]
+        result["gap"] != 0
         and not report["steps"]
         and not report["files"]
         and not report["skipped"]
         and not report["warnings"]
     ):
         report["warnings"].append("nothing_eligible")
-    return report
+    return guidance.describe(report, lang)
 
 
 def run_step(q, key, cfg, token=None, private=False):
@@ -426,6 +438,7 @@ def run_step(q, key, cfg, token=None, private=False):
         result = vault.quarantine(key, effective, raw)
     after = shutil.disk_usage(source).free
     target = report["target"]
+    restore = ("unstage" if key == "downloads" else "restore") if result.get("moved") else None
     return dict(
         result,
         free_before=before,
@@ -434,11 +447,15 @@ def run_step(q, key, cfg, token=None, private=False):
         since_start=after - report["baseline"],
         baseline=report["baseline"],
         target=target,
-        remaining=max(0, target - after),
-        progress_percent=100
+        restore_action=restore,
+        mode=spec["mode"],
+        remaining=None if target is None else max(0, target - after),
+        progress_percent=None
+        if target is None
+        else 100
         if after >= target
         else max(0, (after - report["baseline"]) * 100 // max(1, target - report["baseline"])),
-        achieved=after >= target,
+        achieved=None if target is None else after >= target,
         source=spec["source"],
     )
 
@@ -456,7 +473,34 @@ def operation(action, q, cfg, token=None, private=False):
             result = run_step(q["goal"], q["step"], cfg, token, private)
         if record is not None:
             record.update(result)
-        return result
+    if action == "goal-step" and token is not None:
+        # Optional advice cannot turn a completed operation into a reported failure.
+        try:
+            source = result["source"]
+            result["growth"] = guidance.growth(
+                source,
+                shutil.disk_usage(staging.volume_root(source)).total,
+                result["free_after"],
+                cfg,
+            )
+        except (OSError, KeyError, ValueError, OverflowError, TypeError):
+            result["growth"] = None
+    return result
+
+
+def pick(q, cfg):
+    import picker
+
+    # Never pass filenames back through the chat or accept pre-ticked files.
+    require(
+        not q.get("selected") and q.get("only") == "downloads", "Choose individual files locally"
+    )
+    report = plan(q, cfg, True)
+    if not report["files"] or not any(report["budgets"].values()):
+        return dict(plan(q, cfg), picker="unavailable")
+    chosen = picker.choose(report)
+    q = dict(q, baseline=report["baseline"], volume=report["volume"], selected=chosen or [])
+    return dict(plan(q, cfg), picker="selected" if chosen else "cancelled")
 
 
 def register(commands):
@@ -465,6 +509,11 @@ def register(commands):
             action, help="Recoverable space goal" if action == "goal" else "Preview one goal step"
         )
         modes = p.add_mutually_exclusive_group(required=True)
+        modes.add_argument(
+            "--routine",
+            action="store_true",
+            help="Review one recoverable action without a numeric target",
+        )
         modes.add_argument("--extra", metavar="20GB")
         modes.add_argument("--final", metavar="60GiB")
         p.add_argument("--source-drive", default="C:")
@@ -477,6 +526,12 @@ def register(commands):
         p.add_argument("--baseline", type=int)
         p.add_argument("--volume")
         p.add_argument("--show-paths", action="store_true")
+        if action == "goal":
+            p.add_argument(
+                "--pick-downloads",
+                action="store_true",
+                help="Open local selection only. Does not move files.",
+            )
         if action == "goal-step":
             p.add_argument("--step", required=True, choices=[*cleanup.ALL, "downloads"])
             p.add_argument("--apply", metavar="TOKEN")
@@ -495,7 +550,7 @@ def cli(args, cfg):
     q = dict(
         source=args.source_drive,
         allowed=args.destination_drive,
-        mode="extra" if args.extra is not None else "final",
+        mode="routine" if args.routine else "extra" if args.extra is not None else "final",
         amount=args.extra or args.final,
         protect=args.protect,
         only=args.only,
@@ -506,5 +561,15 @@ def cli(args, cfg):
         volume=args.volume,
     )
     if args.action == "goal":
-        return plan(q, cfg, args.show_paths)
+        if args.pick_downloads:
+            require(
+                not args.select and args.only == "downloads" and args.destination_drive,
+                "Choose downloads only, an allowed volume and no preselection",
+            )
+            report = pick(q, cfg)
+        else:
+            report = plan(q, cfg, args.show_paths)
+        if args.routine and not args.show_paths:
+            report.pop("files", None)
+        return report
     return operation("goal-step", dict(goal=q, step=args.step), cfg, args.apply, args.show_paths)

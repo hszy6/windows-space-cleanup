@@ -180,7 +180,7 @@ def handle(q, *, token=None, output=None):
             return duplicates.find([folder], minimum * 1024**2, cfg["top"], True, exclude)
     if op == "goal":
         with scanning.session(progress=True):
-            return goals.plan(q["goal"], cfg, private=True)
+            return goals.plan(q["goal"], cfg, private=True,lang=q.get("lang","zh"))
     if op == "recovery":
         result = dict(holds=staging.batches(True), operations=operations.history(25))
         try:
@@ -195,8 +195,12 @@ def handle(q, *, token=None, output=None):
         return vault.verify(text(q, "batch"), cfg)
     if op == "preview":
         if q.get("verb") in ("goal-step", "unstage"):
-            return goals.operation(q["verb"], q, cfg, token, private=True)
-        return changes(q, cfg, exclude, token)
+            result=goals.operation(q["verb"], q, cfg, token, private=True)
+        else:
+            result=changes(q, cfg, exclude, token)
+        if token is not None and q["verb"] in ("restore","unstage","goal-step"):
+            result["measured_drives"]=dict(space.drives())
+        return result
     raise ValueError("Unknown desktop operation")
 
 

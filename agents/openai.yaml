@@ -1,4 +1,4 @@
 interface:
   display_name: "Windows C 盘空间助手"
-  short_description: "指定腾空间目标和保护项，比较可恢复的收益、复核效果并按批次恢复"
-  default_prompt: "使用 $windows-space-cleanup 帮我规划 C 盘额外腾出 20 GB，允许使用 D 盘，不动微信和工作文档，先只看方案。"
+  short_description: "帮你清理 C 盘，说明哪些文件可以动、有什么影响、如何撤销"
+  default_prompt: "使用 $windows-space-cleanup 帮我清理一下 C 盘，先检查并说明影响，不确定的先保留。"
