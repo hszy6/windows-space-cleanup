@@ -97,9 +97,11 @@ async function main() {
               break;
             case 'goal': {
               const checked = q.goal.selected.includes('a'.repeat(64));
+              const download_limits = { gap: 20 * g, available: 160 * g, budgets: { 'D:': 80 * g } };
               if (q.goal.mode === 'routine') {
                 const key = checked ? 'downloads' : q.goal.protect.includes('temp') ? null : 'temp';
                 result = {
+                  download_limits,
                   mode: 'routine',
                   current: 140 * g,
                   source: 'C:',
@@ -114,6 +116,7 @@ async function main() {
                       bytes: g,
                       path: fakeName,
                       kind: 'archives',
+                      required: g + 8192,
                       checked,
                       included: checked,
                     },
@@ -135,6 +138,7 @@ async function main() {
                 break;
               }
               result = {
+                download_limits,
                 source: 'C:',
                 baseline: 140 * g,
                 volume: 'id',
@@ -152,7 +156,17 @@ async function main() {
                 steps: checked
                   ? [{ key: 'downloads', destination: 'D:', bytes: g, risk: 'high', count: 1 }]
                   : [],
-                files: [{ path: fakeName, id: 'a'.repeat(64), bytes: g, checked, included: checked }],
+                files: [
+                  {
+                    path: fakeName,
+                    id: 'a'.repeat(64),
+                    bytes: g,
+                    required: g + 8192,
+                    kind: 'archives',
+                    checked,
+                    included: checked,
+                  },
+                ],
               };
               break;
             }
@@ -368,6 +382,18 @@ async function main() {
       }
     }
     await go('home');
+    const numberOfScans = () =>
+      page.evaluate(() => window.requests.filter((q) => q.op === 'goal').length);
+    const previewGoal = () =>
+      page.evaluate(() => window.requests.filter((q) => q.op === 'preview').at(-1).goal);
+    const toggleWithoutScan = async (input) => {
+      const count = await numberOfScans();
+      const handle = await input.elementHandle();
+      await input.click();
+      assert.equal(await numberOfScans(), count, 'Checking a download must not start a new scan');
+      assert.equal(await page.locator('#progress').isVisible(), false);
+      assert.equal(await handle.evaluate((el) => el.isConnected && el === document.activeElement), true);
+    };
     const getGoal = () => page.evaluate(() => window.requests.filter((r) => r.op === 'goal').at(-1).goal);
     await hit('goalSource', 'D:');
     assert.match(await page.locator('.free-label').innerText(), /D:/);
@@ -408,10 +434,13 @@ async function main() {
     assert.deepEqual(q.selected, []);
     assert.equal(await page.locator('[data-download]').isChecked(), false);
     assert.equal(await page.locator('[data-action=goalStep]').count(), 0);
-    await page.locator('[data-download]').click();
+    await toggleWithoutScan(page.locator('[data-download]'));
     await page.waitForSelector('[data-action=goalStep]');
-    q = await getGoal();
+    await hit('goalStep', 'downloads');
+    q = await previewGoal();
+    await hit('close');
     assert.equal(q.baseline, 140 * 2 ** 30);
+    assert.match(await page.locator('#goal-numbers').innerText(), /141 GiB/);
     assert.deepEqual(q.selected, ['a'.repeat(64)]);
     assert.equal(await page.locator('[data-action=goalStep]').count(), 1);
     await hit('goalOptions');
@@ -436,9 +465,9 @@ async function main() {
     assert.equal((await getGoal()).amount, undefined);
     assert.equal(await page.locator('[data-goal=amount]').count(), 0);
     assert.equal(await page.locator('.reading').isVisible(), false);
-    assert.equal(await page.locator('.explanation dl').isVisible(), false);
+    assert.equal(await page.locator('.initial-review .explanation dl').isVisible(), false);
     assert.doesNotMatch(await text(), /Sample meaning|→/);
-    await page.locator('.explanation summary').click();
+    await page.locator('.initial-review .explanation summary').click();
     assert.match(await text(), /Sample meaning/);
     assert.equal(await page.locator('.explanation img').count(), 0);
     const beforeKeep = await page.evaluate(() => window.requests.filter((q) => q.op === 'apply').length);
@@ -448,11 +477,61 @@ async function main() {
     assert.equal(await page.locator('[data-action=goalStep]').count(), 0);
     await page.locator('#guide-files summary').click();
     assert.equal(await page.locator('[data-download]').isChecked(), false);
-    await page.locator('[data-download]').click();
+    await toggleWithoutScan(page.locator('[data-download]'));
     await page.waitForSelector('[data-action=goalStep]');
-    assert.deepEqual((await getGoal()).selected, ['a'.repeat(64)]);
-    await hit('goalKeep', 'downloads');
-    assert.deepEqual((await getGoal()).selected, []);
+    await hit('goalStep', 'downloads');
+    assert.deepEqual((await previewGoal()).selected, ['a'.repeat(64)]);
+    await hit('close');
+    await hit('goalClear');
+    assert.equal(await page.locator('[data-download]').isChecked(), false);
+    const list = page.locator('.download-list');
+    const before = await numberOfScans();
+    await page.evaluate(() => {
+      const r = mission.report;
+      const sample = r.files[0];
+      r.files = Array.from({ length: 80 }, (_, i) => ({
+        ...sample,
+        id: i.toString(16).padStart(64, '0'),
+        path: 'C:\\Sample\\File ' + i + '.zip',
+      }));
+      r.download_limits = { ...r.download_limits, gap: 2 * 2 ** 30 };
+      render();
+    });
+    const inputs = list.locator('[data-download]');
+    await inputs.nth(46).scrollIntoViewIfNeeded();
+    const scroll = await list.evaluate((el) => [
+      el.scrollTop,
+      document.querySelector('#content').scrollTop,
+    ]);
+    assert(scroll[0] > 0);
+    await toggleWithoutScan(inputs.nth(46));
+    await inputs.nth(46).press('Space');
+    assert.equal(await inputs.nth(46).isChecked(), false);
+    await inputs.nth(46).press('Space');
+    await toggleWithoutScan(inputs.nth(47));
+    await toggleWithoutScan(inputs.nth(48));
+    assert.equal(await inputs.evaluateAll((items) => items.filter((e) => e.checked).length), 3);
+    assert.equal(await list.locator('.pill:visible').count(), 2);
+    assert.deepEqual(
+      await list.evaluate((el) => [el.scrollTop, document.querySelector('#content').scrollTop]),
+      scroll,
+    );
+    assert.match(await page.locator('.selection-bar').innerText(), /2 GiB/);
+    await hit('goalStep', 'downloads');
+    assert.deepEqual(
+      (await previewGoal()).selected,
+      [46, 47].map((i) => i.toString(16).padStart(64, '0')),
+    );
+    await hit('close');
+    assert.equal(await inputs.nth(48).isChecked(), true);
+    await page.evaluate(() => (mission.report.download_limits.budgets['D:'] = 2 ** 30));
+    await toggleWithoutScan(inputs.nth(47));
+    assert.match(await page.locator('.selection-bar').innerText(), /Insufficient space/);
+    assert.equal(await page.locator('[data-action=goalStep]').count(), 0);
+    await hit('goalClear');
+    assert.equal(await list.locator(':checked').count(), 0);
+    assert.equal(await numberOfScans(), before);
+    assert.equal(await page.locator('#guide-files').evaluate((el) => el.open), true);
     await hit('goalStop');
     assert.equal(
       await page.evaluate(() => window.requests.filter((q) => q.op === 'apply').length),

@@ -292,6 +292,18 @@ def allocate(result, groups, files, spec):
             steps.append(item)
             immediate += item["bytes"]
             budgets[d] -= item["required"]
+    # A desktop checkbox only needs the remaining limits from this scan.
+    # Routine review defers the current suggestion when a download is picked.
+    if files and not selected:
+        reserved = 0 if routine else immediate
+        result["download_limits"] = dict(
+            gap=max(0, gap - reserved),
+            available=available - reserved,
+            budgets={
+                drive: max(0, budget - MIB)
+                for drive, budget in (result["budgets"] if routine else budgets).items()
+            },
+        )
     chosen = []
     size = 0
     for row in files:

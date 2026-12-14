@@ -22,12 +22,11 @@ function everydayName(key) {
   return groupName(key);
 }
 function impactCard(s, a, r) {
-  const download = s.key === 'downloads';
-  const title = download ? t('已选下载文件', 'Selected downloads') : everydayName(s.key);
+  const title = everydayName(s.key);
   const [value, unit] = goalSize(s.bytes).split(' ');
   const dest = esc(/^[A-Za-z]:$/.test(s.destination) ? volumeName(s.destination) : s.destination);
   const count = num(s.count);
-  const keep = download ? t('全部保留', 'Keep all') : t('保留这类文件', 'Keep these files');
+  const keep = t('保留这类文件', 'Keep these files');
   return `<section class="impact">
     <div class="proposal">
      <div>
@@ -48,29 +47,99 @@ function impactCard(s, a, r) {
     <div class="projected">${t('当前可用 ', 'Free now ')}${goalSize(r.current)}<span>${t('预计可用 ', 'Projected ')}${goalSize(r.projected)}</span></div>
   </section>`;
 }
+// Estimates use only this read-only snapshot. Preview and apply run the full planner again.
+function downloadEstimate(r) {
+  const limits = r.download_limits;
+  const selected = new Set(mission.selected);
+  const included = new Set();
+  let bytes = 0,
+    cost = 0,
+    reason = '';
+  if (!selected.size) return { included, bytes, reason };
+  for (const f of r.files) {
+    if (bytes >= limits.gap) break;
+    if (!selected.has(f.id)) continue;
+    included.add(f.id);
+    bytes += f.bytes;
+    cost += f.required;
+  }
+  const dest = Object.keys(limits.budgets).find((d) => limits.budgets[d] >= cost);
+  if (!included.size) reason = 'not_needed';
+  else if (!dest) reason = 'short_space';
+  else if (bytes > limits.available) reason = 'logical_only';
+  if (reason) return { included: new Set(), bytes: 0, reason };
+  return { included, bytes, dest, reason: included.size < selected.size ? 'not_included' : '' };
+}
+
+function selectionBar(r, estimate) {
+  const { bytes, included, reason, dest } = estimate;
+  const count = mission.selected.length;
+  const summary = count
+    ? t('已选 ' + num(count) + ' 项', num(count) + ' selected')
+    : t('未选择文件', 'No files selected');
+  const detail = bytes
+    ? t(
+        '计入 ' + included.size + ' 项，预计腾出 ' + goalSize(bytes) + '，暂存到 ' + volumeName(dest),
+        included.size + ' included · ' + goalSize(bytes) + ' to store on ' + dest,
+      )
+    : '';
+  const projected =
+    bytes && r.mode === 'routine'
+      ? t('，预计可用 ', ' · Projected free ') + goalSize(r.current + bytes)
+      : '';
+  const message =
+    reason === 'not_included'
+      ? t('只计入达到目标所需的文件。', 'Only files needed for the goal count.')
+      : reason
+        ? goalReason(reason, r)
+        : '';
+  return `<div class="selection-info" role="status"><b>${summary}</b> ${esc(detail + projected)}
+    ${message ? `<div>${esc(message)}</div>` : ''}</div>
+    <div class="actions">
+    ${count ? btn('goalClear', t('清空选择', 'Clear selection'), '', 'ghost') : ''}
+    ${bytes ? btn('goalStep', t('预览暂存', 'Review selection'), '', 'primary', 'downloads') : `<button disabled>${t('预览暂存', 'Review selection')}</button>`}
+    </div>`;
+}
+
 function downloadChoices(r) {
   if (!r.files.length) return '';
-  const label = t('下载文件', 'Choose downloads') + ' · ' + num(r.files.length) + t(' 项', ' items');
+  const routine = r.mode === 'routine';
+  const label = t('下载文件', 'Downloads') + ' · ' + num(r.files.length) + t(' 项', ' items');
   const kinds = {
     installers: t('安装包', 'Installer'),
     video: t('视频', 'Video'),
     archives: t('压缩包', 'Archive'),
   };
-  return `<details id="guide-files" ${mission.openDownloads || mission.selected.length ? 'open' : ''}>
-  <summary>${label}</summary>
-  <p>${t('只勾选你认识且暂时不用的文件。移动后原路径会失效，请先确认压缩包内容。', 'Select only files you know and can move. Links may break. Check archives first.')}</p>
-  <div class="download-list">${r.files
-    .map(
-      (f) => `<label>
-  <input type="checkbox" data-download="${esc(f.id)}" ${f.checked ? 'checked' : ''}>
-  <bdi>${esc(f.path)}</bdi><small>${esc(kinds[f.kind])}</small>
-  ${f.included ? tagIncluded() : ''}<b>${goalSize(f.bytes)}</b></label>`,
-    )
-    .join('')}</div>
-  <p>${t('仅暂存标有“计入”的项目。其他文件留在原处。', 'Only included files will be staged. All others stay where they are.')}</p></details>`;
+  const estimate = downloadEstimate(r);
+  const selected = new Set(mission.selected);
+  const body = `<p>${t('只选择认识且暂时不用的文件。暂存后原路径会失效，请先核对压缩包内容。', 'Choose only files you know and can move. Links may break. Check archive contents first.')}</p>
+    <div class="download-list">${r.files
+      .map(
+        (f) => `<label>
+       <input type="checkbox" data-download="${esc(f.id)}" ${selected.has(f.id) ? 'checked' : ''}>
+       <bdi>${esc(f.path)}</bdi><small>${esc(kinds[f.kind])}</small>
+       <span class="pill good" data-included="${estimate.included.has(f.id)}">${t('计入', 'Included')}</span><b>${goalSize(f.bytes)}</b>
+    </label>`,
+      )
+      .join('')}</div>
+    <div class="selection-bar">${selectionBar(r, estimate)}</div>
+    ${explanation(r.guidance?.downloads)}`;
+  if (!routine) return `<section class="stack"><h3>${label}</h3>${body}</section>`;
+  return `<details id="guide-files" ${mission.openDownloads || selected.size ? 'open' : ''}>
+    <summary>${label}</summary>${body}</details>`;
 }
-function tagIncluded() {
-  return `<span class="pill good">${t('计入', 'Included')}</span>`;
+
+function refreshSelection() {
+  const r = mission.report;
+  const estimate = downloadEstimate(r);
+  // Keep the actual inputs in place so rapid clicks, keyboard focus and scroll survive.
+  for (const input of document.querySelectorAll('[data-download]')) {
+    input.closest('label').querySelector('.pill').dataset.included = String(
+      estimate.included.has(input.dataset.download),
+    );
+  }
+  $('.selection-bar').innerHTML = selectionBar(r, estimate);
+  if (r.mode !== 'routine') $('#goal-numbers').innerHTML = goalNumbers(r, estimate.bytes);
 }
 function routineResult(r) {
   const step = r.steps[0];
@@ -96,7 +165,7 @@ function routineResult(r) {
    <h2>${title}</h2>
    ${cause || !r.files.length ? `<p>${vault ? esc(everydayName(vault.key)) + ' · ' + goalSize(vault.bytes) + ' · ' : ''}${esc(goalReason(cause || 'nothing_eligible', r))}</p>` : ''}
    ${vault ? btn('page', t('查看隔离区设置', 'Quarantine settings'), 'settings', 'small', 'settings') : ''}</div>`;
-  return `<div class="review">${info ? impactCard(step, info, r) : emptyState}${downloadChoices(r)}${extra}</div>`;
+  return `<div class="review"><div class="initial-review">${info ? impactCard(step, info, r) : emptyState}</div>${downloadChoices(r)}${extra}</div>`;
 }
 function restoreShortcut(d) {
   if (!d.batch || !['restore', 'unstage'].includes(d.restore_action)) return '';

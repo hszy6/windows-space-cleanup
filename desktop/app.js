@@ -790,7 +790,7 @@ function settings() {
       btn('save', t('保存设置', 'Save preferences'), 'check', 'primary'),
     )}</form>` +
     scheduleView() +
-    `<p>Windows Space Cleanup · Desktop Preview 4 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
+    `<p>Windows Space Cleanup · Desktop Preview 4.1 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
   );
 }
 function render() {

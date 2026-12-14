@@ -180,7 +180,11 @@ def handle(q, *, token=None, output=None):
             return duplicates.find([folder], minimum * 1024**2, cfg["top"], True, exclude)
     if op == "goal":
         with scanning.session(progress=True):
-            return goals.plan(q["goal"], cfg, private=True,lang=q.get("lang","zh"))
+            lang = q.get("lang", "zh")
+            data = goals.plan(q["goal"], cfg, private=True, lang=lang)
+            if data["files"]:
+                data["guidance"]["downloads"] = goals.guidance.explain({"key": "downloads"}, lang)
+            return data
     if op == "recovery":
         result = dict(holds=staging.batches(True), operations=operations.history(25))
         try:

@@ -261,6 +261,27 @@ class Tests(unittest.TestCase):
             self.assertEqual(e.handle(req, token=e.handle(req)["token"])["completed"], 1)
             self.assertEqual(item.read_bytes(), b"G" * 1024**2)
 
+    def test_download_changed_while_selecting(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["WSC_TEST_TARGET"]) as tmp:
+            item = self.data / "example.mp4"
+            item.write_bytes(b"A" * 1024**2)
+            q = dict(
+                mode="routine",
+                only="downloads",
+                source=self.data.drive,
+                allowed=[Path(tmp).drive],
+                minimum=1,
+            )
+            with patch.object(e.staging, "downloads", return_value=self.data):
+                r = e.handle(dict(op="goal", goal=q))
+                self.assertIn("downloads", r["guidance"])
+                self.assertEqual(r["download_limits"]["gap"], r["total"] - r["current"])
+                q.update(baseline=r["baseline"], volume=r["volume"], selected=[r["files"][0]["id"]])
+                item.write_bytes(b"changed since scan")
+                with self.assertRaises(ValueError):
+                    e.handle(dict(op="preview", verb="goal-step", goal=q, step="downloads"))
+                self.assertEqual(item.read_bytes(), b"changed since scan")
+
     def test_changed_preview(self):
         with patch("time.time", return_value=time.time() + 33 * 86400):
             req = dict(op="preview", verb="clean", group="temp")

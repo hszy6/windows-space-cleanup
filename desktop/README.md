@@ -1,4 +1,4 @@
-# 空间助手桌面预览版 4
+# 空间助手桌面预览版 4.1
 
 适用于安装了 Edge WebView2 运行时和 .NET Framework 4.8 的 x64 Windows 桌面。桌面组件内置独立的 CPython 3.14 运行时。当前为本地测试版，未进行代码签名，Windows 10 兼容性待实机验证。
 
@@ -15,7 +15,7 @@
 
 - 没有继续使用这些文件的任务时，先看预览再决定。选择“保留这类文件”会保护这类文件并复算。选择“结束”会停止。保护项可在本次打开的程序中继续使用，退出后不会自动保存。
 - 同盘隔离不能给这个盘腾空间。可用来存放副本的盘只表示允许范围，不能替代设置中的隔离区。若两者不匹配，请先查看隔离区设置。有已用批次时不要直接搬动隔离区。
-- “下载文件”按需展开。默认不选任何内容。只为自己认识、愿意移走的文件勾选，原来的引用和快捷方式可能失效。
+- 展开“下载文件”后逐项勾选。默认不选任何内容。勾选、取消和清空选择只更新当前列表与预估容量。点“预览暂存”后才重新核对文件、目标盘和可用空间。只为自己认识、愿意移走的文件勾选，原来的引用和快捷方式可能失效。
 - 完成后先核对净变化。要放回文件，点“预览恢复”，核对冲突和空间后单独确认，或进入恢复中心。恢复文件不能保证软件能继续中断的任务。
 - 桌面版使用本地检查和预先编写的解释。自然语言和多轮追问由配套 Codex Skill 支持。
 
@@ -44,7 +44,7 @@
 在仓库根目录运行，使用标准 CPython 3.10+。构建需要 64 位 Windows 与 .NET Framework 的 C# 编译器。构建脚本校验依赖包的 SHA-256，指定已缓存的依赖目录后可离线构建。选择新的输出目录。
 
 ~~~powershell
-python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview4
+python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview4.1
 ~~~
 
 第三方声明见 runtime/LICENSE.txt、WebView2-LICENSE.txt 和 WebView2-NOTICE.txt。项目本身沿用 NOTICE.md。
@@ -54,8 +54,8 @@ python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-p
 使用普通账户，在 Windows 桌面运行。下面的示例假设临时目录位于 C 盘，D:\Tests 是另一 NTFS 卷上的现有目录。测试会在该目录保留一份独立解包的预览版及窗口截图，不会创建桌面快捷方式或安装计划任务。截图包含本机实时容量，请仅保存在本地。界面回归需要 Node.js、Edge 和 playwright-core，按仓库 CI 的方式设置 NODE_PATH。
 
 ~~~powershell
-python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview4 --scratch D:\Tests
-node desktop/tests/ui.cjs D:\Builds\wsc-preview4\app.html
+python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview4.1 --scratch D:\Tests
+node desktop/tests/ui.cjs D:\Builds\wsc-preview4.1\app.html
 ~~~
 
 第一条复核摘要、安装向导解包与重复安装保护、免安装版和解包结果一致性、启动、自带运行时及两个卷上的临时文件操作。第二条使用模拟的宿主消息，验证界面交互和网络请求。手动验收还需核对托盘交互、系统文件选择框、真实定时触发和通知。发布前按 docs/acceptance.md 另行完成各系统验证。

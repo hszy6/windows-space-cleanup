@@ -106,6 +106,33 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(second["remaining"], 5 * G)
         self.assertEqual(second["skipped"][-1]["reason"], "short_space")
 
+    def test_download_estimate_respects_existing_steps_and_reserve(self):
+        old = dict(key="temp", risk="low", bytes=2 * G, required=2 * G + M, destination="D:")
+        file = dict(id="a" * 64, bytes=3 * G, required=3 * G + 8192)
+        for mode in ("extra", "final", "routine"):
+
+            def plan(selected, mode=mode):
+                return goals.allocate(
+                    dict(
+                        budgets={"D:": 5 * G}, total=12 * G, current=6 * G, gap=4 * G, warnings=[]
+                    ),
+                    [old],
+                    [dict(file)],
+                    dict(mode=mode, selected=selected),
+                )
+
+            limits = plan([])["download_limits"]
+            if mode == "routine":
+                self.assertEqual(
+                    limits, dict(gap=6 * G, available=6 * G, budgets={"D:": 5 * G - M})
+                )
+                self.assertEqual(plan([file["id"]])["immediate"], 3 * G)
+            else:
+                self.assertEqual(
+                    limits, dict(gap=2 * G, available=4 * G, budgets={"D:": 3 * G - 2 * M})
+                )
+                self.assertIn("short_space", plan([file["id"]])["warnings"])
+
     def test_changing_baseline(self):
         s = goals.normalize(dict(SPEC, allowed=[]))
         with patch.object(

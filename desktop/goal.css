@@ -373,6 +373,30 @@ main:has(.dashboard) {
 .recommend > div {
   flex: 1 1 240px;
 }
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 0;
+  min-height: 66px;
+}
+.selection-info {
+  color: var(--sub);
+  font-size: 14px;
+  flex: 1 1 230px;
+}
+.selection-info b {
+  color: var(--text);
+  margin-right: 8px;
+}
+.selection-info div {
+  color: var(--amber);
+}
+.review:has(#guide-files[open]) .initial-review {
+  display: none;
+}
 .download-list {
   max-height: 380px;
   overflow: auto;
@@ -381,6 +405,9 @@ main:has(.dashboard) {
 .download-list label {
   cursor: pointer;
   padding: 12px;
+}
+.download-list [data-included='false'] {
+  visibility: hidden;
 }
 .download-list label:hover {
   background: var(--bg);
@@ -408,7 +435,7 @@ main:has(.dashboard) {
 .review details[open] {
   padding-bottom: 16px;
 }
-.review details[open] summary {
+.review details[open] > summary {
   margin: 0;
 }
 .review details p {

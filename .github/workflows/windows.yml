@@ -96,6 +96,10 @@ jobs:
           python -B examples/demo.py "$root/demo.html"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node tests/browser.cjs "$root/demo.html"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -c "import sys; from pathlib import Path; from desktop.build import document; Path(sys.argv[1]).write_bytes(document().encode('utf8'))" "$root/desktop.html"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node desktop/tests/ui.cjs "$root/desktop.html"
       - uses: actions/upload-artifact@v4
         with:
           name: verified-package

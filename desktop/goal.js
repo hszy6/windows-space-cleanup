@@ -216,6 +216,36 @@ function goalReceipt(d) {
     restoreShortcut(d)
   );
 }
+function goalNumbers(base, downloadBytes) {
+  const immediate = base.immediate + downloadBytes;
+  const r = {
+    ...base,
+    immediate,
+    projected: base.current + immediate,
+    remaining: Math.max(0, base.gap - immediate),
+  };
+  const pct = r.gap ? Math.min(100, Math.floor((100 * r.immediate) / r.gap)) : 100;
+  const metrics = [
+    [t('当前可用', 'Currently free'), r.current],
+    [t('预计腾出', 'Estimated gain'), r.immediate],
+    [t('预计最终可用', 'Projected free'), r.projected],
+    [t('预计仍差', 'Remaining gap'), r.remaining],
+  ];
+  const title = r.achieved
+    ? t('已达到目标', 'Already met')
+    : r.remaining
+      ? t('现有方案仍有差额', 'More space needed')
+      : t('预计可达标，尚未执行', 'Projected to meet goal');
+  return (
+    row(
+      `<h2>${title}</h2>`,
+      `<small>${esc(r.source)} · ${t('目标可用', 'Target free')} ${goalSize(r.target)}</small>`,
+    ) +
+    `<div class="goal-metrics">${metrics.map(([k, n]) => `<div><small>${k}</small><b>${goalSize(n)}</b></div>`).join('')}</div>
+ <div class="goal-bar"><i style="width:${pct}%"></i></div>
+ <p>${t('当前需释放', 'Needed now')} ${goalSize(r.gap)} · ${t('预计覆盖', 'Projected coverage')} ${pct}% · ${t('以操作后实测为准', 'Verify after applying')}</p>`
+  );
+}
 function goalResult(r) {
   if (r.mode === 'routine') return routineResult(r);
   const warnings = [
@@ -223,13 +253,6 @@ function goalResult(r) {
       ...r.warnings,
       ...r.skipped.filter((i) => !['not_needed', 'deferred'].includes(i.reason)).map((i) => i.reason),
     ]),
-  ];
-  const pct = r.gap ? Math.min(100, Math.floor((100 * r.immediate) / r.gap)) : 100;
-  const metrics = [
-    [t('当前可用', 'Currently free'), r.current],
-    [t('预计腾出', 'Estimated gain'), r.immediate],
-    [t('预计最终可用', 'Projected free'), r.projected],
-    [t('预计仍差', 'Remaining gap'), r.remaining],
   ];
   const steps = r.steps
     .map((s) => {
@@ -246,25 +269,8 @@ function goalResult(r) {
   <b>${goalSize(s.bytes)}</b>${btn('goalStep', t('预览此步', 'Review'), '', 'small', s.key)}</div>`;
     })
     .join('');
-  const files = r.files.length
-    ? `<div class="stack"><h3>${t('下载目录 · 逐项勾选暂存', 'Downloads · Select individually')} (${r.files.length})</h3>
- <p>${t('只列出符合条件的安装包、压缩包和视频。请自行核对内容，尤其是压缩包。已勾选的项目按大小排序，达到目标后不再追加。', 'Check the contents of installers, archives and videos. Checked files are considered largest first and only until the target is met.')}</p>
- <div class="download-list">${r.files.map((f) => `<label><input type="checkbox" data-download="${esc(f.id)}" ${f.checked ? 'checked' : ''}><bdi>${esc(f.path)}</bdi>${f.included ? `<span class="pill good">${t('计入', 'Included')}</span>` : ''}<b>${goalSize(f.bytes)}</b></label>`).join('')}</div>
- ${r.steps.some((s) => s.key === 'downloads') ? `<p>${t('校验后移除源文件。暂存副本可能是唯一副本，请妥善保留。', 'The verified copy may become your only copy.')}</p>` : ''}</div>`
-    : '';
-  const title = r.achieved
-    ? t('已达到目标', 'Already met')
-    : r.remaining
-      ? t('现有方案仍有差额', 'More space needed')
-      : t('预计可达标，尚未执行', 'Projected to meet goal');
   return panel(
-    row(
-      `<h2>${title}</h2>`,
-      `<small>${esc(r.source)} · ${t('目标可用', 'Target free')} ${goalSize(r.target)}</small>`,
-    ) +
-      `<div class="goal-metrics">${metrics.map(([k, n]) => `<div><small>${k}</small><b>${goalSize(n)}</b></div>`).join('')}</div>
- <div class="goal-bar"><i style="width:${pct}%"></i></div>
- <p>${t('当前需释放', 'Needed now')} ${goalSize(r.gap)} · ${t('预计覆盖', 'Projected coverage')} ${pct}% · ${t('以操作后实测为准', 'Verify after applying')}</p>` +
+    `<div class="stack" id="goal-numbers">${goalNumbers(r, downloadEstimate(r).bytes)}</div>` +
       (Object.keys(r.budgets || {}).length
         ? '<small>' +
           t('扣除预警保留量后可用', 'Available after safety reserve') +
@@ -275,7 +281,7 @@ function goalResult(r) {
           '</small>'
         : '') +
       (steps ||
-        (!r.achieved
+        (!r.achieved && !r.files.length
           ? note(
               t(
                 '目前没有可直接计入的项目。不会通过永久删除凑够目标。',
@@ -290,7 +296,7 @@ function goalResult(r) {
       (r.skipped.length
         ? `<details><summary>${t('未计入项目', 'Not counted')} (${r.skipped.length})</summary>${r.skipped.map((s) => `<p>${esc(groupName(s.key))} · ${goalSize(s.bytes)} · ${esc(goalReason(s.reason, r))}</p>`).join('')}</details>`
         : '') +
-      files +
+      downloadChoices(r) +
       (r.skipped_files || r.hidden_files
         ? `<small>${t('跳过或未展示', 'Skipped or not shown')} ${num(r.skipped_files + r.hidden_files)}</small>`
         : '') +
@@ -302,7 +308,7 @@ function goalResult(r) {
   );
 }
 
-function goalSpec() {
+function goalSpec(selected = []) {
   return {
     source: mission.source,
     allowed: mission.dest ? [mission.dest] : [],
@@ -312,7 +318,7 @@ function goalSpec() {
     minimum: Number(mission.minimum),
     protect: [...mission.protect],
     exclude: [...mission.exclude],
-    selected: [...mission.selected],
+    selected,
     ...(mission.base || {}),
   };
 }
@@ -327,7 +333,7 @@ function invalidateGoal(reset = false) {
     result.innerHTML = '';
   }
 }
-function goalScan(keepPlace = false) {
+function goalScan() {
   for (const el of document.querySelectorAll('[data-goal]')) {
     if (!el.validity.valid) {
       if (el.closest('#goal-options[hidden]')) goalAction('goalOptions');
@@ -335,23 +341,17 @@ function goalScan(keepPlace = false) {
       return;
     }
   }
-  const top = $('#content').scrollTop,
-    inside = $('.download-list')?.scrollTop || 0;
   const goal = goalSpec();
-  invalidateGoal();
   request(
     'goal',
     { goal },
     (r) => {
+      invalidateGoal();
       mission.base = { baseline: r.baseline, volume: r.volume };
       mission.report = r;
       mission.open = false;
-      mission.selected = r.files.filter((f) => f.checked).map((f) => f.id);
       render();
-      if (keepPlace) {
-        $('#content').scrollTop = top;
-        if ($('.download-list')) $('.download-list').scrollTop = inside;
-      } else $('#content').scrollTop = 0;
+      $('#content').scrollTop = 0;
     },
     t('正在核对可恢复方案', 'Checking recoverable actions'),
   );
@@ -399,8 +399,17 @@ function goalAction(op, v) {
     return preview({ verb: d.restore_action, batch: d.batch });
   }
   if (op === 'goal') return goalScan();
-  if (op === 'goalStep' && mission.report)
-    return preview({ verb: 'goal-step', step: v, goal: goalSpec() });
+  if (op === 'goalClear' && mission.report) {
+    for (const input of document.querySelectorAll('[data-download]:checked')) input.checked = false;
+    mission.selected = [];
+    refreshSelection();
+    return;
+  }
+  if (op === 'goalStep' && mission.report) {
+    const selected = v === 'downloads' ? [...downloadEstimate(mission.report).included] : [];
+    if (v === 'downloads' && !selected.length) return;
+    return preview({ verb: 'goal-step', step: v, goal: goalSpec(selected) });
+  }
   if (op === 'goalReset') {
     invalidateGoal(true);
     return goalScan();
@@ -448,7 +457,7 @@ document.addEventListener('input', ({ target: el }) => {
       document.querySelectorAll('[data-download]:checked'),
       (x) => x.dataset.download,
     );
-    goalScan(true);
+    refreshSelection();
   }
 });
 function holdList(rows = []) {
