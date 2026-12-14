@@ -99,9 +99,12 @@ class Journal(Base):
             result = subprocess.run(
                 [
                     sys.executable,
+                    "-I",
                     "-B",
                     "-c",
+                    "import sys; sys.path.insert(0, sys.argv[1]); "
                     "import operations; operations.exclusive().__enter__()",
+                    str(Path(space.__file__).resolve().parent),
                 ],
                 cwd=Path(space.__file__).parent,
                 env={**os.environ, "LOCALAPPDATA": str(self.root)},

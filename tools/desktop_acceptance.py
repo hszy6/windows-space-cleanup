@@ -12,15 +12,15 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from xml.etree import ElementTree
 
-import package_skill
-import soak
-from check_bundle import check
-
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+# Embedded CPython and -I omit the directory of the entrypoint.
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "scripts")]
 import audit  # noqa: E402
 import migration  # noqa: E402
 import monitoring  # noqa: E402
+import package_skill  # noqa: E402
+import soak  # noqa: E402
+from check_bundle import check  # noqa: E402
 
 
 def preview():
