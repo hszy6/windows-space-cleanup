@@ -47,10 +47,10 @@ const paths = {
   home: 'M3 4h7v8H3z M14 4h7v4h-7z M3 16h7v4H3z M14 12h7v8h-7z',
   tree: 'M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M11 3v18M11 13h10M16 13v8',
   clean: 'M5 11l6-5 8 8-5 6a3 3 0 0 1-4 0l-6-5a3 3 0 0 1 1-4ZM14 9l6-6M5 16l3-3M8 19l3-3M16 20h5',
-  move: 'M3 8v-3a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v3M3 8v11a1 1 0 0 0 1 1h7M10 15h11M17 11l4 4-4 4',
+  move: 'M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7h9M3 10h18',
   dup: 'M9 8h11v13H9z M5 16H3V3h11v2',
-  trend: 'M3 3v17h18M6 14l5-6 4 4 6-7M16 5h5v5',
-  recover: 'M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6M12 7v6l3 2',
+  trend: 'M4 19v-7m5 7V5m6 14V9m5 10V3',
+  recover: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',
   settings: 'M4 6h5M13 6h7M4 12h10M18 12h2M4 18h2M10 18h10M9 4h4v4H9zM14 10h4v4h-4zM6 16h4v4H6z',
   scan: 'M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5M4 12h16',
   refresh: 'M4 11a8 8 0 0 1 14-5l2 3M20 4v5h-5M20 13a8 8 0 0 1-14 5l-2-3M4 20v-5h5',
@@ -59,8 +59,6 @@ const paths = {
   folder: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
   info: 'M21 12A9 9 0 1 1 3 12a9 9 0 1 1 18 0M12 11v5M12 7v.5',
   check: 'M4 12l5 5L20 6',
-  back: 'M20 12H4m7-7-7 7 7 7',
-  right: 'M9 5l7 7-7 7',
   disk: 'M3 14l3-9h12l3 9v5H3zM3 14h18M7 16.5h1M11 16.5h.1',
   shield: 'M12 2l8 3v7c0 5-5 8-8 10-3-2-8-5-8-10V5zM8 12l3 3 5-6',
   close: 'M6 6l12 12M6 18L18 6',
@@ -68,10 +66,10 @@ const paths = {
 };
 function icon(name, n = 18) {
   return name
-    ? `<svg width="${n}" height="${n}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`
+    ? `<svg width="${n}" height="${n}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`
     : '';
 }
-const logo = `<svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#2666ed"/><path d="M6 25l14 7 14-7-3-1.5L20 29 9 23.5z" fill="#86e6d4"/><path d="M6 19l14 7 14-7-3-1.5L20 23 9 17.5z" fill="#c6dbff"/><path d="M6 13l14-7 14 7-14 7z" fill="white"/></svg>`;
+const logo = `<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-width="5.4"><circle cx="16" cy="16" r="12.5" stroke="var(--ink)" stroke-dasharray="59 20" transform="rotate(-90 16 16)"/><circle cx="16" cy="16" r="6" stroke="var(--teal)" stroke-dasharray="24 14" transform="rotate(90 16 16)"/></svg>`;
 function titles() {
   return {
     home: t('磁盘概览', 'Overview'),
@@ -140,8 +138,8 @@ const row = (a, b = '') => `<div class="row">${a}<div class="actions">${b}</div>
 const panel = (body, cls = '') => `<section class="panel ${cls}">${body}</section>`;
 const note = (txt, warn = false) =>
   `<div class="note ${warn ? 'warn' : ''}">${icon('info')}<span>${esc(txt)}</span></div>`;
-const empty = (title, msg, art = '') =>
-  `<div class="empty">${art || icon('folder', 32)}<h3>${esc(title)}</h3><p>${esc(msg)}</p></div>`;
+const empty = (title, msg) =>
+  `<div class="empty">${icon('folder', 32)}<h3>${esc(title)}</h3><p>${esc(msg)}</p></div>`;
 const metric = (name, val) => panel(`<p>${esc(name)}</p><b>${esc(val)}</b>`, 'metric');
 const pathText = (path) => `<span class="path block">${esc(path)}</span>`;
 const field = (label, control) => `<label class="field">${esc(label)}${control}</label>`;
@@ -160,11 +158,9 @@ function rail() {
       )
       .join('') +
     '</nav>';
-  $('#rail').innerHTML =
-    `<div class="brand">${logo}<div>${t('空间助手', 'Space')}<small>Space Cleanup</small></div></div>
-    ${nav(['home', 'tree'])}<div class="section">${t('空间管理', 'Tools')}</div>${nav(['clean', 'move', 'dup'])}
-    <div class="section">${t('维护与保护', 'Maintenance')}</div>${nav(['trend', 'recover'])}
-    <div class="foot">${nav(['settings', 'tray'])}<div class="local"><i class="dot"></i>${t('本地运行', 'Local')} · Preview 3</div></div>`;
+  $('#rail').innerHTML = `<div class="brand">${logo}<div>${t('空间助手', 'Space')}</div></div>
+    ${nav(['home', 'tree', 'trend'])}${nav(['clean', 'move', 'dup', 'recover'])}
+    <div class="foot">${nav(['settings', 'tray'])}</div>`;
 }
 
 let current = null,
@@ -228,82 +224,56 @@ host.addEventListener('message', ({ data }) => {
 });
 const refresh = () => btn('refresh', t('刷新', 'Refresh'), 'refresh');
 const scanButton = () => btn('inventory', t('扫描常用目录', 'Scan app folders'), 'scan', 'primary');
-function diskCard([key, d], index) {
-  const drive = key.slice(0, 2),
-    h = state.health[drive],
-    pct = Math.round((100 * d.used) / d.total);
-  const color = h.level === 'critical' ? '#e47b45' : index % 2 ? 'var(--teal)' : 'var(--blue)';
-  return panel(
-    `<div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke-width="11" stroke="var(--ring)"/><circle cx="60" cy="60" r="52" fill="none" stroke-width="11" stroke="${color}" pathLength="100" stroke-dasharray="${pct} 100" transform="rotate(-90 60 60)" stroke-linecap="round"/></svg>
-  <div><b>${pct}%</b><small>${t('已使用', 'Used')}</small></div></div>
-  <div class="disk-info">${row(`<h2 class="cell">${icon('disk', 19)}${t('本地磁盘', 'Local disk')} (${esc(drive)})</h2>`, tag(h.level))}
-  <strong>${size(d.free)}</strong> <small>${t('可用', 'free')}</small>
-  <p>${t('共', 'Total')} ${size(d.total)} · ${t('已用', 'Used')} ${size(d.used)}</p></div>`,
-    'disk',
-  );
+function volumeName(drive) {
+  return t(drive[0] + ' 盘', drive);
 }
-const art = `<svg class="art" width="125" height="78" viewBox="0 0 125 78" aria-hidden="true">
-<ellipse cx="62" cy="69" rx="51" ry="5" fill="#699bef" opacity=".12"/>
-<path fill="#5e94f9" d="M24 17a6 6 0 0 1 6-6h20l9 9h34a6 6 0 0 1 6 6v38H24z"/>
-<rect x="32" y="24" width="59" height="26" rx="3" fill="#e3f0ff"/>
-<path d="M17 37q-.5-5 5-5h80q5 0 4 5l-6 27q-1 4-6 4H30q-5 0-6-5z" fill="#abcfff"/>
-<circle cx="77" cy="46" r="16" fill="#edf6ff" stroke="#3065d6" stroke-width="3.5"/><path d="M88 58l13 12" stroke="#3065d6" stroke-width="6" stroke-linecap="round"/>
-<path d="M70 50v-7m7 7V39m7 11v-4" stroke="#2cb69d" stroke-width="3.8" stroke-linecap="round"/>
-<path d="M10 19v9M6 23h8m92-15v12m-6-6h12" stroke="#69cdbf" stroke-width="2" stroke-linecap="round"/></svg>`;
-function home() {
-  const shortcuts = [
-    ['tree', '', t('目录与大文件', 'Folders & files')],
-    ['clean', 'mint', t('预览可隔离项目', 'Review old files')],
-    ['move', 'purple', t('跨盘迁移数据', 'Move across drives')],
-    ['dup', 'gold', t('按文件内容查重', 'Compare contents')],
-  ];
-  return (
-    heading(
-      t(
-        '先检查，再看影响。每一步都由你确认。',
-        'Check first. Review the impact before confirming each step.',
-      ),
-      refresh() + btn('inventory', t('扫描常用目录', 'Scan app folders'), 'scan'),
-    ) +
-    goalForm() +
-    `<div class="cols">${
-      Object.entries(state.drives)
-        .filter(([, d]) => d.total)
-        .map(diskCard)
-        .join('') || note(t('未发现可用的本地磁盘', 'No available local drives'))
-    }</div>
-    <h2>${t('常用工具', 'Quick actions')}</h2><div class="tools">${shortcuts
-      .map(
-        ([key, color, desc]) =>
-          `<button class="tool" data-action="page" data-value="${key}"><span class="symbol ${color}">${icon(key, 22)}</span><span><strong>${titles()[key]}</strong><small>${desc}</small></span></button>`,
-      )
-      .join('')}</div>` +
-    panel(
-      row(
-        `<h2>${t('目录占用排行', 'Largest app folders')}</h2>`,
-        state.folders
-          ? btn('inventoryList', t('查看全部', 'View all'), 'right', 'text')
-          : `<small class="cell">${icon('shield', 16)}${t('仅在本机分析', 'Analyzed locally')}</small>`,
-      ) +
-        (state.folders
-          ? folderList(true)
-          : empty(
-              t('还没有扫描记录', 'Ready for your first scan'),
-              t(
-                '点击右上方的“扫描常用目录”，查找占用空间较多的应用和文件夹。',
-                'Select “Scan app folders” to find the largest apps and folders.',
-              ),
-              art,
-            )),
-    )
+function usedPercent(disk) {
+  return Math.min(100, Math.max(0, Math.round((100 * disk.used) / disk.total)));
+}
+function dial(disk) {
+  const pct = usedPercent(disk);
+  // One mark per percentage point. The ring starts at twelve o'clock.
+  const marks = Array.from(
+    { length: 100 },
+    (_, i) =>
+      `<path d="M0 -116v20" transform="rotate(${3.6 * i})" stroke="${i < pct ? `hsl(${169 + i * 0.24} 62% ${35 + i * 0.14}%)` : 'var(--track)'}"/>`,
   );
+  return `<div class="dial">
+  <svg viewBox="-122 -122 244 244" aria-hidden="true" fill="none" stroke-width="4.2" stroke-linecap="round">
+  ${marks.join('')}</svg>
+  <div><b>${pct}<span>%</span></b>${t('已使用', 'Used')}</div></div>`;
+}
+function diskCard([key, d]) {
+  const drive = key.slice(0, 2),
+    active = mission.source === drive;
+  const low = state.health[drive]?.level === 'critical';
+  const name = esc(volumeName(drive));
+  return `<button class="disk ${low ? 'low-space' : ''}" data-action="goalSource" data-value="${esc(drive)}" aria-pressed="${active}">
+    <span class="disk-name">${icon('disk', 20)}${name}</span>
+    <span class="meter" title="${t('已使用 ', 'Used ')}${size(d.used)}"><i style="width:${usedPercent(d)}%"></i></span>
+    <span class="disk-free">${low ? `<span class="low-label">${t('空间不足', 'Low')}</span>` : ''}<b>${goalSize(d.free)}</b> ${t('可用', 'free')}</span>
+    <span class="disk-total">${t('共 ', 'of ')}${goalSize(d.total)}</span>
+    <span class="choice" aria-hidden="true"></span>
+  </button>`;
+}
+function home() {
+  const drives = Object.entries(state.drives).filter(([, d]) => d.total);
+  const form = goalForm();
+  const top = `<header class="overview"><h1>${titles().home}</h1><div class="actions">
+    ${btn('refresh', t('刷新', 'Refresh'), '', 'ghost')}
+    ${btn('inventory', t('扫描目录', 'Scan folders'), 'folder', 'ghost')}</div></header>`;
+  if (!drives.length) return top + note(t('未发现可用的本地磁盘', 'No available local drives'));
+  const volumes = `<section class="volumes"><h2>${t('本地磁盘', 'Local drives')}</h2>${drives.map(diskCard).join('')}</section>`;
+  const inventory = state.folders
+    ? `<section class="inventory">${row(`<h2>${t('目录占用排行', 'Largest app folders')}</h2>`, btn('inventoryList', t('查看全部', 'View all'), '', 'text'))}${folderList(true)}</section>`
+    : '';
+  return `<div class="dashboard">${top}${form}${volumes}${inventory}</div>`;
 }
 function folderList(short = false) {
   if (!state.folders)
     return empty(
       t('按需扫描', 'Scan on demand'),
       t('点击上方扫描按钮，按占用空间排序。', 'Run a scan to rank app folders.'),
-      art,
     );
   let rows = state.folders.filter((r) => !short || (!r.also_under && r.bytes));
   if (!rows.length) return note(t('未发现可统计的常用目录。', 'No app folders found.'));
@@ -318,7 +288,7 @@ function folderList(short = false) {
     rows.slice(0, short ? 5 : rows.length).map((r) => {
       const a = state.lang === 'en' ? r.en : r;
       return [
-        `<strong>${esc(a.app)}</strong>${pathText(r.path)}${r.target ? pathText('→ ' + r.target) : ''}${short ? '' : `<small>${esc(a.advice)} ${r.also_under ? t('包含于上级目录', 'Included in parent') : ''}${r.skipped ? t(' · 已跳过 ', ' · Skipped ') + num(r.skipped) : ''}</small>`}`,
+        `<strong>${esc(a.app)}</strong>${pathText(r.path)}${r.target ? pathText(t('目标目录 ', 'Target folder ') + r.target) : ''}${short ? '' : `<small>${esc(a.advice)} ${r.also_under ? t('包含于上级目录', 'Included in parent') : ''}${r.skipped ? t(' · 已跳过 ', ' · Skipped ') + num(r.skipped) : ''}</small>`}`,
         esc(a.kind) + (short || !r.risk ? '' : '<br>' + tag(r.risk)),
         `<span class="bar"><i style="width:${((r.bytes || 0) / max) * 100}%"></i></span>`,
         `<b class="nums">${size(r.bytes)}</b>`,
@@ -407,7 +377,6 @@ function analysis() {
             '选择文件夹后生成矩形树图和大文件排行。',
             'Choose a folder for a treemap and large file ranking.',
           ),
-          art,
         ),
       )
     );
@@ -419,7 +388,7 @@ function analysis() {
       row(
         `<div><h2>${esc(d.tree[node].name)} · ${size(d.tree[node].size)}</h2>${pathText(d.path)}</div>`,
         node
-          ? btn('level', t('上一级', 'Up'), 'back', '', d.tree[node].parent) +
+          ? btn('level', t('上一级', 'Up'), '', '', d.tree[node].parent) +
               btn('level', t('根目录', 'Root'), 'folder', '', 0)
           : '',
       ) +
@@ -494,7 +463,6 @@ function cleanup() {
         : empty(
             t('先检查，再决定是否隔离', 'Review before quarantining'),
             t('检查只读取文件信息，不移动文件。', 'Checking reads metadata only.'),
-            art,
           ),
     )
   );
@@ -592,7 +560,6 @@ function duplicates() {
               '自动跳过硬链接，不会删除或移动任何文件。',
               'Hard links are skipped. Nothing is moved or deleted.',
             ),
-            art,
           ),
         )
       : `<div class="metrics">${metric(t('重复组', 'Groups'), num(d.group_count))}${metric(t('重复占用', 'Redundant data'), size(d.extra_bytes))}${metric(t('跳过或出错', 'Skipped or errors'), num(d.skipped + d.errors + d.hardlinks))}</div>` +
@@ -823,7 +790,7 @@ function settings() {
       btn('save', t('保存设置', 'Save preferences'), 'check', 'primary'),
     )}</form>` +
     scheduleView() +
-    `<p>Windows Space Cleanup · Desktop Preview 3 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
+    `<p>Windows Space Cleanup · Desktop Preview 4 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
   );
 }
 function render() {
@@ -986,7 +953,7 @@ function preview(args) {
           );
       } else info += note(t('没有可以安全执行的项目。', 'Nothing eligible for this action.'));
       modal(
-        t('预览 · ', 'Review · ') + labels()[v],
+        v === 'goal-step' ? t('核对清单', 'Review files') : t('预览 · ', 'Review · ') + labels()[v],
         info,
         d.canApply ? btn('apply', labels()[v], 'check', irreversible ? 'danger' : 'primary') : '',
       );

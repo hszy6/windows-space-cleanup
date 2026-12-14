@@ -10,7 +10,7 @@ Ask Codex to help clean up C: or run `python -B scripts/space.py goal --routine`
 
 ## Recoverable goals in the local preview
 
-Ask Codex to free **another** 20 GB on C: using D: while leaving WeChat alone, or to reach **60 GiB free in total**. Desktop Preview 3 has offline controls using the same planner. For a read-only estimate run `python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat` or use `--final 60GiB` instead of `--extra 20GB`.
+Ask Codex to free **another** 20 GB on C: using D: while leaving WeChat alone, or to reach **60 GiB free in total**. Desktop Preview 4 has offline controls using the same planner. For a read-only estimate run `python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat` or use `--final 60GiB` instead of `--extra 20GB`.
 
 Only individually selected Downloads can be staged on a different local NTFS volume. Verify the file list before confirming. The verified copy can become the only copy. Keep the storage folder and local recovery index. Use `holds` and preview `unstage BATCH` to restore without overwriting conflicts. No automatic purge. See the [goal guide in Chinese](references/goals.md).
 

@@ -54,78 +54,103 @@ function goalForm() {
     video: t('视频', 'Videos'),
   };
   const routine = mission.mode === 'routine';
-  const sentence = routine
-    ? routineSentence(drives, other)
-    : `<div class="sentence"><span>${t('我希望', 'I want')}</span>
- ${goalSelect(
-   'source',
-   drives.map((d) => [d, d]),
-   t('要腾空间的磁盘', 'Source volume'),
- )}
- ${goalSelect(
-   'mode',
-   [
-     ['routine', t('日常清理', 'Everyday review')],
-     ['extra', t('额外腾出', 'to free another')],
-     ['final', t('最终可用', 'to have free')],
-   ],
-   t('计算方式', 'Goal type'),
- )}
- <input aria-label="${t('目标数值', 'Amount')}" data-goal="amount" type="number" min="0.000000001" step="any" required value="${esc(mission.amount)}">
- ${goalSelect(
-   'unit',
-   [
-     ['GB', 'GB'],
-     ['GiB', 'GiB'],
-   ],
-   t('单位', 'Unit'),
- )}
- <span>${t('允许使用', 'using')}</span>
- ${goalSelect('dest', [...other.map((d) => [d, d]), ['', t('不跨盘', 'No other drive')]], t('允许使用的磁盘', 'Destination'))}
- ${btn('goal', t('生成方案', 'Plan'), 'scan', 'primary')}</div>`;
-  const locked = `<div class="guarded">${icon('shield', 17)}${t('默认保护聊天记录、照片、工作文档、系统、项目、模型和虚拟磁盘', 'Protected: chats, photos, documents, system, projects, models and virtual disks')}</div>`;
-  const filters = `<details id="goal-options" ${mission.open ? 'open' : ''}><summary>${t('范围与保护项', 'Scope & protections')} · ${t('另保护', 'Additional exclusions')} ${mission.protect.length + mission.exclude.length}</summary>
- <div class="stack">
- <div class="sentence">${t('处理范围', 'Consider')}
- ${goalSelect(
-   'only',
-   [
-     ['all', t('全部可恢复项', 'All recoverable')],
-     ['temp', t('仅临时文件', 'Temp only')],
-     ['logs', t('仅日志', 'Logs only')],
-     ['downloads', t('仅下载', 'Downloads only')],
-   ],
-   t('处理范围', 'Scope'),
- )}
- ${t('下载文件下限', 'Minimum download size')}
- <input data-goal="minimum" aria-label="MiB" type="number" min="1" max="1048576" step="1" required value="${esc(mission.minimum)}"> MiB
- </div><div class="guard-options">${Object.entries(guard)
-   .map(
-     ([v, name]) =>
-       `<label><input type="checkbox" data-protect="${v}" ${routine && ['wechat', 'wecom', 'qq'].includes(v) ? 'checked disabled' : mission.protect.includes(v) ? 'checked' : ''}>${esc(name)}</label>`,
-   )
-   .join('')}</div>
- ${mission.exclude.map((p, i) => row(pathText(p), btn('goalRemove', t('移除保护', 'Remove'), 'close', 'small', i))).join('')}
- <div>${btn('goalExclude', t('保护指定文件夹', 'Exclude a folder'), 'folder', 'small')}</div>
- <p>1 GB = 1,000,000,000 B · 1 GiB = 1,073,741,824 B</p></div></details>`;
-  return (
-    panel(
-      `<div class="row"><h2 class="cell">${icon('trend', 20)}${routine ? t('日常清理', 'Everyday review') : t('我的空间目标', 'My space goal')}</h2><small>${t('本机计算 · 先预览，后确认', 'Local only · Review before applying')}</small></div>` +
-        sentence +
-        locked +
-        filters,
-      'goal-box',
-    ) +
-    `<div id="goal-result" ${mission.report || mission.receipt ? '' : 'hidden'}>${mission.receipt ? goalReceipt(mission.receipt) : ''}${mission.report ? goalResult(mission.report) : ''}</div>`
-  );
+  const options = `<div class="option-fields">
+   ${field(
+     t('清理方式', 'Mode'),
+     goalSelect(
+       'mode',
+       [
+         ['routine', t('日常清理', 'Everyday review')],
+         ['extra', t('额外腾出', 'Free another')],
+         ['final', t('最终可用', 'Target free space')],
+       ],
+       t('清理方式', 'Mode'),
+     ),
+   )}
+   ${field(t('允许存放副本', 'Backup drive'), goalSelect('dest', [...other.map((d) => [d, volumeName(d)]), ['', t('不跨盘', 'None')]], t('存放副本', 'Backup drive')))}
+   ${field(
+     t('处理范围', 'Scope'),
+     goalSelect(
+       'only',
+       [
+         ['all', t('全部可恢复项', 'All recoverable')],
+         ['temp', t('仅临时文件', 'Temp only')],
+         ['logs', t('仅日志', 'Logs only')],
+         ['downloads', t('仅下载', 'Downloads only')],
+       ],
+       t('处理范围', 'Scope'),
+     ),
+   )}
+   ${field(t('下载文件下限 (MiB)', 'Minimum (MiB)'), `<input data-goal="minimum" type="number" min="1" max="1048576" step="1" required value="${esc(mission.minimum)}">`)}
+  </div>`;
+  const filters = `<section id="goal-options" class="stack" ${mission.open ? '' : 'hidden'}>
+   ${options}
+   <h3>${t('保护项', 'Protected items')}</h3>
+   <p>${t('默认保护系统、聊天记录、照片、工作文档、项目、模型和虚拟磁盘。', 'System files, chats, photos, work documents, projects, models and virtual disks are protected.')}</p>
+   <div class="guard-options">${Object.entries(guard)
+     .map(
+       ([v, name]) =>
+         `<label><input type="checkbox" data-protect="${v}" ${routine && ['wechat', 'wecom', 'qq'].includes(v) ? 'checked disabled' : mission.protect.includes(v) ? 'checked' : ''}>${esc(name)}</label>`,
+     )
+     .join('')}</div>
+   ${mission.exclude.map((p, i) => row(pathText(p), btn('goalRemove', t('移除保护', 'Remove'), 'close', 'small', i))).join('')}
+   <div>${btn('goalExclude', t('保护指定文件夹', 'Exclude a folder'), 'folder', 'small')}</div>
+   </section>`;
+  const number = routine
+    ? ''
+    : `<div class="sentence">
+    <span>${mission.mode === 'extra' ? t('额外腾出', 'Free another') : t('最终可用', 'Target free')}</span>
+    <input aria-label="${t('目标数值', 'Amount')}" data-goal="amount" type="number" min="0.000000001" step="any" required value="${esc(mission.amount)}">
+    ${goalSelect(
+      'unit',
+      [
+        ['GB', 'GB'],
+        ['GiB', 'GiB'],
+      ],
+      t('单位', 'Unit'),
+    )}</div>`;
+  const disk = Object.entries(state.drives).find(([k]) => k.startsWith(mission.source))[1];
+  const [free, unit] = goalSize(disk.free).split(' ');
+  const source = esc(volumeName(mission.source));
+  const result = mission.receipt
+    ? goalReceipt(mission.receipt)
+    : mission.report
+      ? goalResult(mission.report)
+      : '';
+  const label = routine ? t('开始检查', 'Check now') : t('生成方案', 'Plan');
+  return `<section id="goal-result" ${result ? '' : 'hidden'}>
+   <header><h1>${source} ${mission.receipt ? t('操作结果', 'Results') : t('检查结果', 'Review')}</h1>
+   ${btn('goalStop', t('结束', 'Done'), '', 'ghost')}</header>${result}
+  </section>
+  <section class="goal-box">
+   <div class="hero">
+    <div class="reading">
+     <div class="free-label">${source} ${t('可用空间', 'free space')}</div>
+     <div class="capacity ${free.length > 8 ? 'large-number' : ''}">${free}<span>${unit}</span></div>
+    </div>
+    ${number}
+    <div class="launch">
+     <button data-action="goal" class="primary"><span class="initial">${label}</span><span class="again">${t('重新检查', 'Recheck')}</span></button>
+     <button class="ghost" data-action="goalOptions" aria-controls="goal-options" aria-expanded="${!!mission.open}">${icon('settings', 17)}${t('清理选项', 'Options')}</button>
+    </div>
+    ${dial(disk)}
+   </div>${filters}
+  </section>`;
 }
 function goalReason(key, r) {
+  if (key === 'downloads_elsewhere') {
+    if (!r.downloads_drive) return t('下载目录在其他盘。', 'Downloads are on another drive.');
+    return t(
+      '下载目录已在 ' +
+        volumeName(r.downloads_drive) +
+        '，移动其中的文件无法给 ' +
+        volumeName(r.source) +
+        ' 腾空间。',
+      'Downloads are on ' + r.downloads_drive + ' and cannot free space on ' + r.source + '.',
+    );
+  }
   return (
     {
-      downloads_elsewhere: t(
-        '下载目录在 ' + r.downloads_drive + ' 盘，暂存其中的文件无法给 ' + r.source + ' 盘腾空间。',
-        'Downloads are on ' + r.downloads_drive + ' and cannot free space on ' + r.source + '.',
-      ),
       deferred: t('本轮先看其他项目，这一项暂缓。', 'Deferred while reviewing another step.'),
       nothing_eligible: t(
         '在当前范围、保护项和大小下限内，没有找到符合条件的文件。',
@@ -138,7 +163,7 @@ function goalReason(key, r) {
       unavailable_drive: t('指定盘不可用或不符合要求。', 'A selected drive is unavailable.'),
       protected_scope: t('所选范围已受保护，未放宽限制。', 'The selected scope is protected.'),
       same_drive: t(
-        '副本会放在同一个盘里，移过去也腾不出空间。要腾空间，可以到设置里查看隔离区的位置。',
+        '隔离区与原文件在同一盘，移过去无法腾出空间。',
         'Same-drive quarantine cannot free space.',
       ),
       not_allowed: t(
@@ -193,7 +218,12 @@ function goalReceipt(d) {
 }
 function goalResult(r) {
   if (r.mode === 'routine') return routineResult(r);
-  const warnings = [...new Set([...r.warnings, ...r.skipped.map((x) => x.reason)])];
+  const warnings = [
+    ...new Set([
+      ...r.warnings,
+      ...r.skipped.filter((i) => !['not_needed', 'deferred'].includes(i.reason)).map((i) => i.reason),
+    ]),
+  ];
   const pct = r.gap ? Math.min(100, Math.floor((100 * r.immediate) / r.gap)) : 100;
   const metrics = [
     [t('当前可用', 'Currently free'), r.current],
@@ -211,7 +241,7 @@ function goalResult(r) {
             '超过 ' + s.days + ' 天保留期，跨盘隔离。',
             'Past ' + s.days + ' days of retention. Quarantine on another drive.',
           );
-      return `<div class="recommend"><div><h3>${esc(download ? t('下载暂存', 'Stage downloads') : groupName(s.key))} · ${s.count} ${t('项', 'items')} → ${esc(s.destination)} ${tag(s.risk)}</h3>
+      return `<div class="recommend"><div><h3>${esc(download ? t('下载暂存', 'Stage downloads') : groupName(s.key))} · ${s.count} ${t('项', 'items')} · ${t('暂存到', 'Store on')} ${esc(s.destination)} ${tag(s.risk)}</h3>
   <p>${a ? esc(a.impact) : reason} ${t('还原需原盘有余量，遇同名跳过。', 'Restore needs source space. Conflicts skipped.')}</p>${explanation(a)}</div>
   <b>${goalSize(s.bytes)}</b>${btn('goalStep', t('预览此步', 'Review'), '', 'small', s.key)}</div>`;
     })
@@ -220,7 +250,7 @@ function goalResult(r) {
     ? `<div class="stack"><h3>${t('下载目录 · 逐项勾选暂存', 'Downloads · Select individually')} (${r.files.length})</h3>
  <p>${t('只列出符合条件的安装包、压缩包和视频。请自行核对内容，尤其是压缩包。已勾选的项目按大小排序，达到目标后不再追加。', 'Check the contents of installers, archives and videos. Checked files are considered largest first and only until the target is met.')}</p>
  <div class="download-list">${r.files.map((f) => `<label><input type="checkbox" data-download="${esc(f.id)}" ${f.checked ? 'checked' : ''}><bdi>${esc(f.path)}</bdi>${f.included ? `<span class="pill good">${t('计入', 'Included')}</span>` : ''}<b>${goalSize(f.bytes)}</b></label>`).join('')}</div>
- ${r.steps.some((s) => s.key === 'downloads') ? row(`<p>${t('校验后移除源文件。暂存副本可能是唯一副本，请妥善保留。', 'The verified copy may become your only copy.')}</p>`, btn('goalStep', t('预览暂存', 'Review selection'), '', 'small', 'downloads')) : ''}</div>`
+ ${r.steps.some((s) => s.key === 'downloads') ? `<p>${t('校验后移除源文件。暂存副本可能是唯一副本，请妥善保留。', 'The verified copy may become your only copy.')}</p>` : ''}</div>`
     : '';
   const title = r.achieved
     ? t('已达到目标', 'Already met')
@@ -298,7 +328,13 @@ function invalidateGoal(reset = false) {
   }
 }
 function goalScan(keepPlace = false) {
-  for (const el of document.querySelectorAll('[data-goal]')) if (!el.reportValidity()) return;
+  for (const el of document.querySelectorAll('[data-goal]')) {
+    if (!el.validity.valid) {
+      if (el.closest('#goal-options[hidden]')) goalAction('goalOptions');
+      el.reportValidity();
+      return;
+    }
+  }
   const top = $('#content').scrollTop,
     inside = $('.download-list')?.scrollTop || 0;
   const goal = goalSpec();
@@ -309,21 +345,43 @@ function goalScan(keepPlace = false) {
     (r) => {
       mission.base = { baseline: r.baseline, volume: r.volume };
       mission.report = r;
+      mission.open = false;
       mission.selected = r.files.filter((f) => f.checked).map((f) => f.id);
       render();
       if (keepPlace) {
         $('#content').scrollTop = top;
         if ($('.download-list')) $('.download-list').scrollTop = inside;
-      } else $('#goal-result').scrollIntoView({ block: 'nearest' });
+      } else $('#content').scrollTop = 0;
     },
     t('正在核对可恢复方案', 'Checking recoverable actions'),
   );
 }
 function goalAction(op, v) {
-  if (op === 'goalStop') {
+  if (op === 'goalOptions') {
+    mission.open = !mission.open;
+    $('#goal-options').hidden = !mission.open;
+    $('[data-action=goalOptions]').setAttribute('aria-expanded', String(mission.open));
+    if (mission.open) $('#goal-options').scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (op === 'goalSource') {
+    if (v === mission.source) return;
+    mission.source = v;
+    mission.dest = null;
+    mission.openDownloads = false;
     invalidateGoal(true);
     render();
-    toast(t('已停止，没有移动文件。', 'Review stopped. No files moved.'));
+    $('.disk[aria-pressed=true]').focus({ preventScroll: true });
+    $('#content').scrollTop = 0;
+    return;
+  }
+  if (op === 'goalStop') {
+    const measured = !!mission.receipt;
+    mission.open = false;
+    mission.openDownloads = false;
+    invalidateGoal(true);
+    render();
+    if (!measured) toast(t('本次检查未移动文件。', 'Review ended. No files moved.'));
     return;
   }
   if (op === 'goalKeep') {
@@ -362,7 +420,6 @@ function goalAction(op, v) {
 document.addEventListener(
   'toggle',
   (e) => {
-    if (e.target.id === 'goal-options') mission.open = e.target.open;
     if (e.target.id === 'guide-files' && e.target.isConnected) mission.openDownloads = e.target.open;
   },
   true,
@@ -371,15 +428,12 @@ document.addEventListener('input', ({ target: el }) => {
   const { goal: k, protect, download } = el.dataset;
   if (k) {
     mission[k] = el.value;
-    invalidateGoal(['source', 'mode', 'unit', 'amount'].includes(k));
+    invalidateGoal(['mode', 'unit', 'amount'].includes(k));
     if (k === 'mode') {
       mission.openDownloads = false;
       render();
     }
-    if (k === 'source') {
-      mission.dest = null;
-      render();
-    }
+    if (k === 'unit') render();
   }
   if (protect) {
     if (el.checked) mission.protect.push(protect);

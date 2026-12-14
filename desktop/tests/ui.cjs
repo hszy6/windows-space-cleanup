@@ -268,10 +268,35 @@ async function main() {
     const text = () => page.locator('main').innerText();
     await page.waitForSelector('.disk');
     assert.equal(await page.locator('.disk').count(), 2);
+    await hit('goalOptions');
+    await page.fill('[data-goal=minimum]', '0');
+    await hit('goalOptions');
+    await hit('goal');
+    assert.equal(await page.locator('#goal-options').isVisible(), true);
+    assert.equal(await page.evaluate(() => window.requests.some((r) => r.op === 'goal')), false);
+    await page.fill('[data-goal=minimum]', '100');
+    await hit('goalOptions');
+    const skipped = await page.evaluate(() =>
+      routineResult({
+        source: 'C:',
+        steps: [],
+        files: [],
+        warnings: [],
+        skipped: [{ key: 'temp', reason: 'same_drive', bytes: 4096 }],
+      }),
+    );
+    assert.match(skipped, /隔离区与原文件在同一盘/);
+    assert.doesNotMatch(skipped, /goalStep|undefined/);
     await page.evaluate(() => (window.hold = true));
     await page.locator('[data-action=inventory]').click();
     await hit('cancel');
-    assert.match(await text(), /还没有/);
+    assert.equal(await page.locator('.inventory').count(), 0);
+    assert(await page.locator('[data-action=inventory]').isEnabled());
+    assert.equal(await page.locator('#goal-options').isVisible(), false);
+    assert.equal(await page.locator('.dashboard button.primary:visible').count(), 1);
+    assert.doesNotMatch(await text(), /→|先检查，再看影响|先预览，后确认|常用工具|保护项/);
+    assert.equal(await page.locator('.disk[aria-pressed=true]').getAttribute('data-value'), 'C:');
+    assert.equal(await page.locator('.dial b').innerText(), '53%');
     await hit('inventory');
     assert.match(await text(), /Test/);
     await hit('inventoryList');
@@ -344,13 +369,32 @@ async function main() {
     }
     await go('home');
     const getGoal = () => page.evaluate(() => window.requests.filter((r) => r.op === 'goal').at(-1).goal);
-    await page.selectOption('[data-goal=source]', 'D:');
+    await hit('goalSource', 'D:');
+    assert.match(await page.locator('.free-label').innerText(), /D:/);
+    assert.equal(await page.locator('.dial b').innerText(), '80%');
     assert.equal(await page.inputValue('[data-goal=dest]'), 'C:');
-    await page.selectOption('[data-goal=source]', 'C:');
+    await hit('goalSource', 'C:');
+    await hit('goalOptions');
+    assert.equal(await page.getAttribute('[data-action=goalOptions]', 'aria-expanded'), 'true');
     await page.selectOption('[data-goal=mode]', 'final');
+    for (const width of [740, 960, 1220]) {
+      await page.setViewportSize({ width, height: 720 });
+      assert(
+        await page.evaluate(() => {
+          const ring = document.querySelector('.dial').getBoundingClientRect();
+          return (
+            ['.sentence', '.capacity', '.launch'].every(
+              (k) => document.querySelector(k).getBoundingClientRect().right < ring.left,
+            ) &&
+            document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth + 1
+          );
+        }),
+        'Goal fields at ' + width,
+      );
+    }
     await page.fill('[data-goal=amount]', '160');
     await page.selectOption('[data-goal=unit]', 'GiB');
-    await page.locator('#goal-options summary').click();
+    assert(await page.locator('#goal-options').isVisible());
     await page.locator('[data-protect=wechat]').click();
     await hit('goalExclude');
     await hit('goal');
@@ -369,6 +413,8 @@ async function main() {
     q = await getGoal();
     assert.equal(q.baseline, 140 * 2 ** 30);
     assert.deepEqual(q.selected, ['a'.repeat(64)]);
+    assert.equal(await page.locator('[data-action=goalStep]').count(), 1);
+    await hit('goalOptions');
     await page.locator('[data-protect=video]').click();
     assert.equal(await page.locator('[data-action=goalStep]').count(), 0);
     await hit('goal');
@@ -384,10 +430,14 @@ async function main() {
     assert.match(await page.locator('#modal').innerText(), /keeps staged copies/);
     await hit('close');
     await go('home');
+    await hit('goalOptions');
     await page.selectOption('[data-goal=mode]', 'routine');
     await hit('goal');
     assert.equal((await getGoal()).amount, undefined);
     assert.equal(await page.locator('[data-goal=amount]').count(), 0);
+    assert.equal(await page.locator('.reading').isVisible(), false);
+    assert.equal(await page.locator('.explanation dl').isVisible(), false);
+    assert.doesNotMatch(await text(), /Sample meaning|→/);
     await page.locator('.explanation summary').click();
     assert.match(await text(), /Sample meaning/);
     assert.equal(await page.locator('.explanation img').count(), 0);
@@ -408,8 +458,7 @@ async function main() {
       await page.evaluate(() => window.requests.filter((q) => q.op === 'apply').length),
       beforeKeep,
     );
-    if (!(await page.locator('#goal-options').evaluate((el) => el.open)))
-      await page.locator('#goal-options summary').click();
+    if (!(await page.locator('#goal-options').isVisible())) await hit('goalOptions');
     await page.locator('[data-protect=temp]').click();
     await hit('goal');
     await hit('goalStep', 'temp');
