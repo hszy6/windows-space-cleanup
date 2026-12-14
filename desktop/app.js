@@ -87,6 +87,9 @@ function titles() {
 }
 function labels() {
   return {
+    'goal-step': t('执行此步', 'Apply step'),
+    stage: t('暂存下载', 'Stage downloads'),
+    unstage: t('恢复下载', 'Restore downloads'),
     move: t('迁移目录', 'Move folder'),
     resume: t('续传', 'Resume'),
     recover: t('中断恢复', 'Recover switch'),
@@ -99,6 +102,11 @@ function labels() {
     verify: t('校验', 'Verify'),
     available: t('可用', 'Available'),
     interrupted: t('已中断', 'Interrupted'),
+    file_busy: t('文件正在使用，请退出相关应用再复核', 'File in use. Close the app and review.'),
+    check_failed: t(
+      '文件、路径或副本未通过核实，请保留所有副本',
+      'File, path or backup check failed. Keep all copies.',
+    ),
     inspect_manually: t('需人工核对', 'Review'),
     partial: t('部分完成', 'Partial'),
     empty: t('已清空', 'Empty'),
@@ -156,7 +164,7 @@ function rail() {
     `<div class="brand">${logo}<div>${t('空间助手', 'Space')}<small>Space Cleanup</small></div></div>
     ${nav(['home', 'tree'])}<div class="section">${t('空间管理', 'Tools')}</div>${nav(['clean', 'move', 'dup'])}
     <div class="section">${t('维护与保护', 'Maintenance')}</div>${nav(['trend', 'recover'])}
-    <div class="foot">${nav(['settings', 'tray'])}<div class="local"><i class="dot"></i>${t('本地运行', 'Local')} · Preview 1</div></div>`;
+    <div class="foot">${nav(['settings', 'tray'])}<div class="local"><i class="dot"></i>${t('本地运行', 'Local')} · Preview 2</div></div>`;
 }
 
 let current = null,
@@ -186,7 +194,7 @@ function request(op, args, done, title = '') {
   if (current) return;
   current = { op, done };
   const cancel = $('#progress button');
-  cancel.hidden = !['inventory', 'tree', 'duplicates', 'groups'].includes(op);
+  cancel.hidden = !['inventory', 'tree', 'duplicates', 'groups', 'goal'].includes(op);
   cancel.textContent = t('取消扫描', 'Cancel scan');
   $('#running').textContent = title || t('正在读取本机数据', 'Reading local data');
   $('#counts').textContent = t('请稍候…', 'Please wait…');
@@ -251,9 +259,13 @@ function home() {
   ];
   return (
     heading(
-      t('查看本机磁盘的使用情况与可用空间。', 'Check usage and space available on this PC.'),
-      refresh() + scanButton(),
+      t(
+        '先定目标，再核对能腾出的空间。每一步由你确认。',
+        'Set a goal, review the estimate and confirm each step.',
+      ),
+      refresh() + btn('inventory', t('扫描常用目录', 'Scan app folders'), 'scan'),
     ) +
+    goalForm() +
     `<div class="cols">${
       Object.entries(state.drives)
         .filter(([, d]) => d.total)
@@ -709,6 +721,7 @@ function recovery() {
   const action = (verb, b) => btn('batch', labels()[verb], '', 'small', verb + ':' + b);
   return (
     head +
+    holdList(d.holds) +
     `<div class="metrics">${metric(t('隔离区占用', 'Quarantined'), size(d.summary.bytes))}${metric(t('待复核批次', 'Review due'), d.summary.review)}${metric(t('中断或异常', 'Interrupted or invalid'), d.summary.interrupted + d.summary.unknown)}</div>` +
     panel(
       `<h2>${t('隔离批次', 'Quarantine batches')}</h2>` +
@@ -810,7 +823,7 @@ function settings() {
       btn('save', t('保存设置', 'Save preferences'), 'check', 'primary'),
     )}</form>` +
     scheduleView() +
-    `<p>Windows Space Cleanup · Desktop Preview 1 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
+    `<p>Windows Space Cleanup · Desktop Preview 2 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
   );
 }
 function render() {
@@ -831,6 +844,7 @@ function render() {
 }
 function overview(first = false) {
   request('overview', {}, (d) => {
+    invalidateGoal();
     state.drives = d.drives;
     state.history = d.history;
     state.health = d.health;
@@ -889,20 +903,25 @@ function compare(d) {
     ['different_or_unverified', '原件已变更或未验证', 'Original changed or unverified'],
     ['original_absent', '原件缺失', 'Missing originals'],
     ['original_different_or_unverified', '无法确认原件一致', 'Unverified originals'],
-    ['moved', '已隔离', 'Quarantined'],
+    ['moved', '已处理', 'Processed'],
+    ['free_before', '操作前可用', 'Available before'],
+    ['free_after', '操作后可用', 'Available after'],
+    ['net_change', '本步净变化', 'Net change'],
+    ['remaining', '还差', 'Remaining'],
     ['retained', '未处理', 'Retained'],
     ['completed', '完成数', 'Completed'],
     ['removed', '清除数', 'Removed'],
     ['errors', '读取异常', 'Read errors'],
+    ['stop_reason', '停止原因', 'Reason for stopping'],
     ['status', '状态', 'Status'],
   ]
     .filter(([k]) => d[k] != null && !Array.isArray(d[k]))
     .map(([k, zh, en]) => [
       t(zh, en),
       pathText(
-        k === 'bytes' || k === 'required_free'
+        ['bytes', 'required_free', 'free_before', 'free_after', 'net_change', 'remaining'].includes(k)
           ? size(d[k])
-          : k === 'status'
+          : k === 'status' || k === 'stop_reason'
             ? labels()[d[k]] || d[k]
             : k === 'group'
               ? groupName(d[k])
@@ -919,8 +938,20 @@ function preview(args) {
       const v = args.verb,
         irreversible = v === 'release' || v === 'purge';
       let info = compare(d);
+      if (d.action === 'stage')
+        info += note(
+          t(
+            '逐项核对下方文件。校验通过后会移除源文件，暂存副本可能是唯一副本。',
+            'Verify each file below. Sources will be removed after verification. Staged files may be your only copies.',
+          ),
+          true,
+        );
+      if (d.action === 'unstage')
+        info += note(
+          t('恢复不会覆盖同名文件，会保留暂存副本。', 'Restore keeps staged copies and skips conflicts.'),
+        );
       if (d.files?.length)
-        info += `<details><summary>${t('文件清单', 'Files')} · ${d.files.length} / ${num(d.count)}</summary>${d.files.map((f) => pathText(f.path + ' · ' + size(f.bytes))).join('')}</details>`;
+        info += `<details ${['stage', 'unstage'].includes(d.action) ? 'open' : ''}><summary>${t('文件清单', 'Files')} · ${d.files.length} / ${num(d.count)}</summary>${d.files.map((f) => pathText(f.path + ' · ' + size(f.bytes))).join('')}</details>`;
       if (Array.isArray(d.files) && d.count > d.files.length)
         info += note(
           t(
@@ -977,11 +1008,21 @@ function apply() {
       state.recovery = null;
       state.tree = null;
       state.dupes = null;
+      invalidateGoal();
+      if (d.target != null) {
+        mission.receipt = d;
+        for (const [k, disk] of Object.entries(state.drives))
+          if (k.startsWith(d.source)) {
+            disk.free = d.free_after;
+            disk.used = disk.total - disk.free;
+          }
+      }
       if (d.action === 'move' || d.action === 'resume') state.move = 'rollback';
       render();
       modal(
         t('操作结果', 'Result'),
-        compare(d) +
+        (d.target != null ? goalReceipt(d) : '') +
+          compare(d) +
           (d.status === 'partial'
             ? note(
                 t('仅部分完成，请保留副本并核对。', 'Partial result. Keep all copies for review.'),
@@ -1000,7 +1041,11 @@ function action(op, v) {
     return;
   }
   if (current) return;
-  if (op === 'page') return page(v);
+  if (op.startsWith('goal')) return goalAction(op, v);
+  if (op === 'page') {
+    if ($('#modal').open) $('#modal').close();
+    return page(v);
+  }
   if (op === 'rollbackPage') {
     state.move = 'rollback';
     return page('move');

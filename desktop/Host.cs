@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Obj = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Desktop")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 
 sealed class Desktop : Form {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
@@ -143,6 +143,7 @@ sealed class Desktop : Form {
     }
 
     static readonly Obj Verbs = new Obj {
+        {"goal-step","执行目标方案中的单项 / Apply one step"}, {"unstage","恢复暂存文件 / Restore downloads"},
         {"clean","移入隔离区 / Quarantine"}, {"restore","恢复文件 / Restore"}, {"purge","永久清除隔离副本 / Permanently purge"},
         {"repair","清理已核实的中断副本 / Repair"}, {"move","迁移并建立联接 / Move"}, {"resume","继续迁移 / Resume"},
         {"rollback","回滚迁移 / Roll back"}, {"release","永久删除保留的原件 / Permanently release originals"},
@@ -152,6 +153,9 @@ sealed class Desktop : Form {
     string Description(Obj request, Obj result) {
         var verb = Field(request,"verb");
         var label = Verbs[verb].ToString();
+        if (Field(result,"action")=="stage")
+            label = T("跨盘暂存选中的下载文件。校验后会移除原件，暂存区可能是唯一副本。",
+                      "Stage selected downloads. After verification, originals are removed. Stored files may be your only copy.");
         var keys = new []{"source","destination","original","backup","group","path","quarantine_dir","batch"};
         var names = new []{"原路径","目标路径","保留原件","备份位置","分组","来源","隔离区","批次"};
         for (int i=0; i<keys.Length; i++) {
@@ -240,7 +244,7 @@ sealed class Desktop : Form {
                     Send(new { cancelled=true }); return;
                 }
                 break;
-            case "inventory": case "tree": case "duplicates": case "groups":
+            case "goal": case "inventory": case "tree": case "duplicates": case "groups":
                 cancellable = true; break;
             case "apply": case "record": case "overview": case "appearance": case "recovery": case "verify": case "preview":
                 break;

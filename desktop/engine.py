@@ -11,6 +11,7 @@ import audit  # noqa: E402
 import cleanup  # noqa: E402
 import duplicates  # noqa: E402
 import english  # noqa: E402
+import goals  # noqa: E402
 import migration  # noqa: E402
 import monitoring  # noqa: E402
 import operations  # noqa: E402
@@ -19,6 +20,7 @@ import preferences  # noqa: E402
 import report  # noqa: E402
 import scanning  # noqa: E402
 import space  # noqa: E402
+import staging  # noqa: E402
 import vault  # noqa: E402
 
 MOVES = ("move", "rollback", "release", "recover", "resume")
@@ -176,11 +178,24 @@ def handle(q, *, token=None, output=None):
             minimum = q["minimum"]
             need(type(minimum) is int and 1 <= minimum <= 1048576)
             return duplicates.find([folder], minimum * 1024**2, cfg["top"], True, exclude)
+    if op == "goal":
+        with scanning.session(progress=True):
+            return goals.plan(q["goal"], cfg, private=True)
     if op == "recovery":
-        return dict(**vault.batches(cfg), operations=operations.history(25))
+        result = dict(holds=staging.batches(True), operations=operations.history(25))
+        try:
+            result.update(vault.batches(cfg))
+        except (ValueError, OSError):
+            result.update(
+                batches=[],
+                summary=dict(bytes=0, review=0, interrupted=0, unknown=1, unavailable=True),
+            )
+        return result
     if op == "verify":
         return vault.verify(text(q, "batch"), cfg)
     if op == "preview":
+        if q.get("verb") in ("goal-step", "unstage"):
+            return goals.operation(q["verb"], q, cfg, token, private=True)
         return changes(q, cfg, exclude, token)
     raise ValueError("Unknown desktop operation")
 

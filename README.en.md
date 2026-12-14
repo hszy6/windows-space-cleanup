@@ -4,6 +4,12 @@
 
 Investigate Windows disk usage, compare snapshots, and review cleanup candidates in a local, interactive report. Use it as a Codex skill or a command-line tool. The main branch supports English and Chinese reports. This preview has no open-source license.
 
+## Recoverable goals in the local preview
+
+Ask Codex to free **another** 20 GB on C: using D: while leaving WeChat alone, or to reach **60 GiB free in total**. Desktop Preview 2 has offline controls using the same planner. For a read-only estimate run `python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat` or use `--final 60GiB` instead of `--extra 20GB`.
+
+Only individually selected Downloads can be staged on a different local NTFS volume. Verify the file list before confirming. The verified copy can become the only copy. Keep the storage folder and local recovery index. Use `holds` and preview `unstage BATCH` to restore without overwriting conflicts. No automatic purge. See the [goal guide in Chinese](references/goals.md).
+
 ## On main, after the first preview
 
 Run `python -B scripts/space.py report --output plan.html --goal-gib 60 --lang en` for a read-only comparison of three strategies to reach 60 GiB free on C:. See [planning and offline upgrades](docs/planning.md) for capacity scores, estimates and version rollback. These features are newer than the first preview ZIP.

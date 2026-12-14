@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -13,7 +14,7 @@ NAME = "windows-space-cleanup"
 FILES = """VERSION SKILL.md README.md README.en.md NOTICE.md CHANGELOG.md SECURITY.md CONTRIBUTING.md
 agents/openai.yaml docs/experience.md docs/insights.md docs/preferences.md docs/preview.svg
 docs/planning.md docs/testing.md docs/stability.md references/migration.md examples/demo.py tools/benchmark.py
-scripts/english.py scripts/planner.py scripts/adapters.py scripts/audit.py scripts/cleanup.py scripts/dashboard.html scripts/duplicates.py
+scripts/staging.py scripts/goals.py references/goals.md scripts/english.py scripts/planner.py scripts/adapters.py scripts/audit.py scripts/cleanup.py scripts/dashboard.html scripts/duplicates.py
 scripts/operations.py scripts/scanning.py scripts/migration.py scripts/monitoring.py scripts/preferences.py scripts/report.py scripts/schedule.ps1
 scripts/sheets.py scripts/space.py scripts/specialists.py scripts/trends.py scripts/vault.py scripts/views.py
 setup_skill.py""".split()
@@ -109,6 +110,23 @@ def stage_package(stage):
     verify(stage)
 
 
+def rename_checked(source, dest):
+    # Temporary open handles can block a directory rename on Windows.
+    # Never replace an occupied destination or switch to a non-atomic copy.
+    for delay in (0, 0.04, 0.12, 0.3):
+        if delay:
+            time.sleep(delay)
+        check(source)
+        check(dest)
+        if os.path.lexists(dest):
+            raise FileExistsError("Installation or backup path is occupied")
+        try:
+            return source.rename(dest)
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32) or delay == 0.3:
+                raise
+
+
 def change(action, home, dest, apply, backup):
     folder = home / "skill-backups"
     check(folder)
@@ -159,13 +177,13 @@ def change(action, home, dest, apply, backup):
                 raise ValueError("Installation changed")
             with archive.with_suffix(".sha256").open("x", encoding="ascii") as f:
                 f.write(previous)
-            dest.rename(archive)
+            rename_checked(dest, archive)
         try:
             if source:
-                stage.rename(dest)
+                rename_checked(stage, dest)
         except OSError:
             if existing and not os.path.lexists(dest):
-                archive.rename(dest)
+                rename_checked(archive, dest)
             raise
     return archive if existing else dest
 
@@ -203,7 +221,7 @@ def manage(action, home, apply=False, backup=None):
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
             stage = Path(tmp) / NAME
             stage_package(stage)
-            stage.rename(dest)
+            rename_checked(stage, dest)
     return dest
 
 

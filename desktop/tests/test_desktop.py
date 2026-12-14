@@ -165,6 +165,68 @@ class Tests(unittest.TestCase):
             self.assertEqual(self.sample.read_bytes(), b"test data")
             self.assertEqual(e.handle(dict(op="recovery"))["summary"]["bytes"], 0)
 
+    def test_goal_does_not_write_or_infer_files(self):
+        with patch.object(e.staging, "downloads", return_value=self.data):
+            q = dict(mode="extra", amount="1GB", only="downloads", source=self.folder.drive)
+            r = e.handle(dict(op="goal", goal=q))
+            self.assertTrue(r["read_only"])
+            self.assertEqual(r["files"], [])
+            self.assertEqual(r["gap"], 10**9)
+            self.assertFalse(e.operations.home().exists())
+
+    def test_reject_injected_goal(self):
+        for args in [dict(delete=True), dict(selected=["*"]), dict(protect=["none"])]:
+            with self.assertRaises(ValueError):
+                e.handle(dict(op="goal", goal=dict(mode="extra", amount="1GB", **args)))
+
+    def test_goal_excludes_quarantine_on_source(self):
+        self.sample.write_bytes(b"a" * 8192)
+        with patch("time.time", return_value=time.time() + 33 * 86400):
+            q = dict(mode="extra", amount="2GiB", only="temp", source=self.folder.drive)
+            result = e.handle(dict(op="goal", goal=q))
+            self.assertEqual(result["immediate"], 0)
+            self.assertEqual(result["skipped"][0]["reason"], "same_drive")
+
+    @unittest.skipUnless(os.getenv("WSC_TEST_TARGET"), "second NTFS volume required")
+    def test_goal_selection_recovery(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["WSC_TEST_TARGET"]) as tmp:
+            target = Path(tmp)
+            item = self.data / "selection.mp4"
+            item.write_bytes(b"G" * 1024**2)
+            q = dict(
+                mode="extra",
+                amount="1GB",
+                only="downloads",
+                source=self.data.drive,
+                allowed=[target.drive],
+                minimum=1,
+            )
+            self.enterContextCompat(patch.object(e.staging, "downloads", return_value=self.data))
+            self.enterContextCompat(
+                patch.object(
+                    e.staging,
+                    "volume_root",
+                    side_effect=lambda d: target if d == target.drive else Path(d + "\\"),
+                )
+            )
+            time.sleep(0.1)
+            r = e.handle(dict(op="goal", goal=q))
+            self.assertFalse(r["files"][0]["checked"])
+            self.assertEqual(r["immediate"], 0)
+            q.update(baseline=r["baseline"], volume=r["volume"], selected=[r["files"][0]["id"]])
+            self.assertEqual(e.handle(dict(op="goal", goal=q))["immediate"], 1024**2)
+            req = dict(op="preview", verb="goal-step", goal=q, step="downloads")
+            preview = e.handle(dict(req, token="forged"))
+            self.assertTrue(item.exists())
+            self.assertEqual(preview["files"][0]["path"], str(item))
+            d = e.handle(req, token=preview["token"])
+            self.assertIn("net_change", d)
+            self.assertFalse(item.exists())
+            batch = e.handle(dict(op="recovery"))["holds"][0]["batch"]
+            req = dict(op="preview", verb="unstage", batch=batch)
+            self.assertEqual(e.handle(req, token=e.handle(req)["token"])["completed"], 1)
+            self.assertEqual(item.read_bytes(), b"G" * 1024**2)
+
     def test_changed_preview(self):
         with patch("time.time", return_value=time.time() + 33 * 86400):
             req = dict(op="preview", verb="clean", group="temp")

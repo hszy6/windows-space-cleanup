@@ -1,6 +1,6 @@
 ---
 name: windows-space-cleanup
-description: 在 Windows 10/11 盘点 C 盘与用户空间、按目标剩余空间生成三种优化方案、生成中英文报告、分析历史趋势与增长预警、检测重复文件、生成离线矩形树图、逐级分析目录、对比清理前后、导出 Excel 和 CSV、管理定期监控与预警、检查多种软件目录，分析开发项目构建产物与 AI 模型占用、按风险预览并隔离旧临时文件、转储或应用日志，按批次恢复，校验并迁移普通数据目录，释放原件或回滚。适用于 C 盘瘦身、查找大文件、聊天文件迁移与复核。
+description: 在 Windows 10/11 按用户目标腾出空间，区分额外释放与最终可用容量，保留保护项并复算可恢复方案。适用于 C 盘瘦身、批次恢复、下载大文件跨盘暂存、软件搬家、空间报告、趋势预警、重复文件和开发及 AI 工具占用分析。
 ---
 
 # Windows 系统盘空间助手
@@ -15,9 +15,13 @@ description: 在 Windows 10/11 盘点 C 盘与用户空间、按目标剩余空�
 
 仅需总量时可用 scan --quick。scan 和 report 可添加 --progress、--workers 2 和 --cancel-file 路径。仅在用户同意写入本地索引时用 --incremental，并明确说明是估算。不可将增量结果作为删除或迁移依据。
 
-## 空间规划和版本管理
+## 一句话腾空间
 
-用户给出目标可用空间时先读 [规划与升级](docs/planning.md)。例如 `python -B scripts/space.py plan --goal-gib 60 --destination-drive D:`，目标为最终可用量。用 report --output plan.html 加相同参数对比三种策略，英文报告加 --lang en。解释容量评分、差额、目标盘预算和立即收益，勿将预计收益与立即收益相加。计划不授权清理或迁移。仅在用户要求升级或回退 Skill 时，从可信的外部新版包预览 setup_skill.py upgrade 或 rollback，并核对备份与版本。
+用户希望腾出指定容量、保护某些资料、调整上轮方案或恢复暂存时，先读 [按目标腾空间](references/goals.md)。用 goal 生成只读方案，保留用户未改变的条件，复述目标、保护对象、可恢复的预计收益与差额。个人下载文件必须由用户逐项选择。方案、预览、勾选和执行授权分开。收到清晰的本次操作确认后才执行相应步骤并复测。不得通过永久删除或释放原件补齐目标。
+
+## 传统三策略对比和版本管理
+
+用户明确要求比较传统三种策略、生成对应报表或升级时先读 [规划与升级](docs/planning.md)。例如 `python -B scripts/space.py plan --goal-gib 60 --destination-drive D:`，目标为最终可用量。用 report --output plan.html 加相同参数对比三种策略，英文报告加 --lang en。解释容量评分、差额、目标盘预算和立即收益，勿将预计收益与立即收益相加。计划不授权清理或迁移。仅在用户要求升级或回退 Skill 时，从可信的外部新版包预览 setup_skill.py upgrade 或 rollback，并核对备份与版本。
 
 ## 先盘点
 

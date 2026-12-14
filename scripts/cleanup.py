@@ -144,6 +144,14 @@ def snapshot(group, at, cfg=None, processes=None):
         try:
             if not plain(current):
                 continue
+            if cfg.get("goal_scope"):
+                import staging
+
+                # A development project can be unpacked inside a temporary folder.
+                if staging.project(current) or any(
+                    part.casefold() in staging.PRIVATE for part in current.relative_to(root).parts
+                ):
+                    continue
             for p in current.iterdir():
                 try:
                     if excluded(p, exclude) or protected(p):
@@ -155,6 +163,15 @@ def snapshot(group, at, cfg=None, processes=None):
                         pending.append(p)
                     else:
                         key = identity(p, suffix, at - days * 86400)
+                        if (
+                            key
+                            and cfg.get("goal_scope")
+                            and (
+                                s.st_file_attributes & (0x200 | 0x800)
+                                or not staging.unlocked(p, require_storage=True)
+                            )
+                        ):
+                            continue
                         if key:
                             items[str(p)] = key
                 except OSError:

@@ -103,15 +103,21 @@ def streams(path):
         k.FindClose(wt.HANDLE(handle))
 
 
-def remove_verified(path, expected):
+def remove_verified(path, expected, file_key=None):
     """Prevent concurrent writes to the main stream while verifying and deleting."""
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     create = k.CreateFileW
     create.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE]
     create.restype = wt.HANDLE
-    handle = create(str(path), 0x80010000, 0, None, 3, 0x00200000, None)
-    if handle == wt.HANDLE(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
+    for delay in (0, 0.025, 0.1):
+        if delay:
+            time.sleep(delay)
+        handle = create(str(path), 0x80010000, 0, None, 3, 0x00200000, None)
+        if handle != wt.HANDLE(-1).value:
+            break
+        error = ctypes.get_last_error()
+        if error != 32 or delay == 0.1:
+            raise ctypes.WinError(error)
     try:
         fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
     except Exception:
@@ -119,6 +125,7 @@ def remove_verified(path, expected):
         raise
     with os.fdopen(fd, "rb") as f:
         info = os.fstat(fd)
+        require(file_key is None or [info.st_dev, info.st_ino] == file_key, "File replaced")
         require(
             stat.S_ISREG(info.st_mode)
             and info.st_nlink == 1

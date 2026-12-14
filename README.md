@@ -7,6 +7,17 @@
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
 [下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [目录树、导出与监控](docs/experience.md) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
+## 按目标腾空间 · 本地预览
+
+可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 2 使用同一套离线计算，桌面程序单独提供。此版本没有同步到公开预览下载页。
+
+```powershell
+python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat
+python -B scripts/space.py goal --final 60GiB --destination-drive D: --only temp
+```
+
+只读估算会显示起点、目标、预计收益和差额。下载文件须逐项选择。源盘与暂存盘须为不同的本地 NTFS 卷，暂存副本可能是唯一副本，请妥善保留。默认不传输文件内容，不自动清空暂存文件。
+
 **主分支新增** [目标空间规划、三种策略和升级回退指南](docs/planning.md)。运行 `python -B scripts/space.py report --output plan.html --goal-gib 60`，对比 C 盘达到 60 GiB 可用空间的方案。可切换中英文，查看容量评分、预计收益和未达标差额。策略仅用于预览。已发布的首个预览包不含这些功能。
 
 **找出空间用在哪里，追踪增长，核对重复文件。** 适用于 Windows 10 / 11 的 Codex Skill，也可通过命令行使用。扫描默认只读，离线 HTML 报告支持目录树下钻、深浅色切换、前后对比和打印。可导出 CSV 和 Excel。脚本只依赖 CPython 3.10+ 标准库。

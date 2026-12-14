@@ -146,6 +146,9 @@ def main():
         "--config", type=Path, help="Explicit local JSON preferences (before action)"
     )
     actions = parser.add_subparsers(dest="action")
+    import goals
+
+    goals.register(actions)
     settings = actions.add_parser("config")
     settings.add_argument("operation", choices=("init", "show"))
     actions.add_parser("batches", help="List quarantine capacity, age and interrupted batches")
@@ -271,6 +274,9 @@ def main():
         print(json.dumps(dict(operations=operations.history(args.limit))))
         return
     cfg = preferences.load(args.config, init=args.action == "config" and args.operation == "init")
+    if args.action in ("goal", "goal-step", "holds", "unstage"):
+        print(json.dumps(goals.cli(args, cfg)))
+        return
     if args.action == "config":
         print(json.dumps(dict(file=str(args.config or preferences.default_path()), settings=cfg)))
         return

@@ -95,7 +95,41 @@ async function main() {
             case 'groups':
               result = { rows: [{ group: 'temp', count: 1, bytes: 17, path }] };
               break;
+            case 'goal': {
+              const checked = q.goal.selected.includes('a'.repeat(64));
+              result = {
+                source: 'C:',
+                baseline: 140 * g,
+                volume: 'id',
+                target: 160 * g,
+                current: 140 * g,
+                immediate: checked ? g : 0,
+                projected: checked ? 141 * g : 140 * g,
+                remaining: checked ? 19 * g : 20 * g,
+                gap: 20 * g,
+                achieved: false,
+                warnings: ['downloads_elsewhere'],
+                budgets: { 'D:': 80 * g },
+                downloads_drive: 'D:',
+                skipped: [{ key: 'temp', reason: 'same_drive', bytes: 100 }],
+                steps: checked
+                  ? [{ key: 'downloads', destination: 'D:', bytes: g, risk: 'high', count: 1 }]
+                  : [],
+                files: [{ path: fakeName, id: 'a'.repeat(64), bytes: g, checked, included: checked }],
+              };
+              break;
+            }
             case 'preview':
+              window.goalPreview = q.verb === 'goal-step';
+              if (window.goalPreview) {
+                result = {
+                  action: 'stage',
+                  files: [{ path: fakeName, bytes: g }],
+                  count: 1,
+                  canApply: true,
+                };
+                break;
+              }
               result = {
                 action: q.verb,
                 canApply: true,
@@ -106,7 +140,20 @@ async function main() {
               };
               break;
             case 'apply':
-              result = { action: 'quarantine', status: 'complete', moved: 1 };
+              result = window.goalPreview
+                ? {
+                    action: 'stage',
+                    status: 'complete',
+                    source: 'C:',
+                    free_after: 141 * g,
+                    net_change: g,
+                    since_start: g,
+                    remaining: 19 * g,
+                    target: 160 * g,
+                    baseline: 140 * g,
+                    moved: 1,
+                  }
+                : { action: 'quarantine', status: 'complete', moved: 1 };
               break;
             case 'duplicates':
               result = {
@@ -124,6 +171,7 @@ async function main() {
             case 'recovery':
               result = {
                 summary: { bytes: g, review: 0, interrupted: 0, unknown: 0 },
+                holds: [{ batch: 'b'.repeat(32), status: 'complete', bytes: g, destination: path }],
                 batches: [
                   { batch: 'a'.repeat(32), remaining: 1, status: 'available', group: 'temp', bytes: g },
                 ],
@@ -236,13 +284,54 @@ async function main() {
         );
       }
     }
+    await go('home');
+    const getGoal = () => page.evaluate(() => window.requests.filter((r) => r.op === 'goal').at(-1).goal);
+    await page.selectOption('[data-goal=source]', 'D:');
+    assert.equal(await page.inputValue('[data-goal=dest]'), 'C:');
+    await page.selectOption('[data-goal=source]', 'C:');
+    await page.selectOption('[data-goal=mode]', 'final');
+    await page.fill('[data-goal=amount]', '160');
+    await page.selectOption('[data-goal=unit]', 'GiB');
+    await page.locator('#goal-options summary').click();
+    await page.locator('[data-protect=wechat]').click();
+    await hit('goalExclude');
+    await hit('goal');
+    let q = await getGoal();
+    assert.equal(q.mode, 'final');
+    assert.match(await text(), /Downloads are on D:/);
+    assert.equal(q.amount, '160GiB');
+    assert.equal(q.exclude.length, 1);
+    assert.deepEqual(q.protect, ['wechat']);
+    assert.deepEqual(q.allowed, ['D:']);
+    assert.deepEqual(q.selected, []);
+    assert.equal(await page.locator('[data-download]').isChecked(), false);
+    assert.equal(await page.locator('[data-action=goalStep]').count(), 0);
+    await page.locator('[data-download]').click();
+    await page.waitForSelector('[data-action=goalStep]');
+    q = await getGoal();
+    assert.equal(q.baseline, 140 * 2 ** 30);
+    assert.deepEqual(q.selected, ['a'.repeat(64)]);
+    await page.locator('[data-protect=video]').click();
+    assert.equal(await page.locator('[data-action=goalStep]').count(), 0);
+    await hit('goal');
+    assert.deepEqual((await getGoal()).selected, []);
+    await page.locator('[data-download]').click();
+    await hit('goalStep');
+    assert.match(await page.locator('#modal').innerText(), /only copies/);
+    assert.equal(await page.locator('#modal img').count(), 0);
+    await hit('apply');
+    assert.match(await page.locator('#modal').innerText(), /Measured result.*5%/);
+    await page.locator('#modal [data-action=page]').click();
+    await hit('batch', 'unstage:' + 'b'.repeat(32));
+    assert.match(await page.locator('#modal').innerText(), /keeps staged copies/);
+    await hit('close');
     await hit('tray');
     assert.equal(await page.evaluate(() => window.requests.at(-1).op), 'tray');
     assert.equal(await page.evaluate(() => Boolean(window.unexpected)), false);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log(
-      'PASS offline Edge: 8 views, 3 viewport widths, navigation, preview, cancellation, preferences, escaping, no external requests',
+      'PASS offline Edge: 8 views, 3 viewport widths, goals, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
     );
   } finally {
     await browser.close();

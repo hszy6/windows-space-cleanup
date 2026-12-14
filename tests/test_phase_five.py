@@ -153,6 +153,22 @@ class Upgrade(unittest.TestCase):
         self.assertFalse(setup.manage("versions", self.home)[0][2])
         self.assertEqual(setup.version(self.dest), setup.version(setup.ROOT))
 
+    def test_short_lived_windows_lock(self):
+        rename = Path.rename
+        calls = []
+
+        def transient(stage, target):
+            if stage.name == setup.NAME and target == self.dest and not calls:
+                calls.append(True)
+                raise PermissionError(13, "Transient lock", str(stage), 5)
+            return rename(stage, target)
+
+        with patch.object(Path, "rename", transient):
+            old = setup.manage("upgrade", self.home, True)
+        self.assertEqual(calls, [True])
+        self.assertEqual((old / self.marker.name).read_text(), "original")
+        self.assertEqual(setup.version(self.dest), setup.version(setup.ROOT))
+
     def test_interrupted(self):
         rename = Path.rename
 

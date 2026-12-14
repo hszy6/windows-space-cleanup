@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 from setup_skill import FILES  # noqa: E402
 
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-NAME = "SpaceCleanup-Desktop-Preview1-x64"
+NAME = "SpaceCleanup-Desktop-Preview2-x64"
 RUNTIME = (
     "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
     "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
@@ -71,8 +71,16 @@ def runtime(cache, dest):
 
 def document():
     template = (HERE / "index.html").read_text(encoding="utf-8")
-    script = (HERE / "app.js").read_text(encoding="utf-8")
-    style = (HERE / "style.css").read_text(encoding="utf-8")
+    script = (
+        (HERE / "goal.js").read_text(encoding="utf-8")
+        + "\n"
+        + (HERE / "app.js").read_text(encoding="utf-8")
+    )
+    style = (
+        (HERE / "style.css").read_text(encoding="utf-8")
+        + "\n"
+        + (HERE / "goal.css").read_text(encoding="utf-8")
+    )
     key = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return (
         template.replace("APP_HASH", key)
