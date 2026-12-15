@@ -6,11 +6,11 @@ Investigate Windows disk usage, compare snapshots, and review cleanup candidates
 
 ## Everyday review
 
-Ask Codex to help clean up C: or run `python -B scripts/space.py goal --routine` for a read-only check. No target size is required. Review one action, its evidence and possible disruption. If uncertain, keep the category. Use the local Tk picker only when you want to choose downloads. Picking never authorizes a move. Review and confirm a step separately, and use the returned batch to preview a restore. The desktop includes its own offline controls. Checking files updates the estimate in place. Preview rechecks the files and available space.
+Ask Codex to help clean up C: or run `python -B scripts/space.py checkup`. One read-only review covers accessible file metadata, software relocation options and future project or download locations. Configuration evidence is distinct from existing project files. Add `--output review.html` for a private Chinese report with local paths. Keep it on this computer. For a focused follow-up run `python -B scripts/space.py goal --routine` for a read-only check. No target size is required. Review one action, its evidence and possible disruption. If uncertain, keep the category. Use the local Tk picker only when you want to choose downloads. Picking never authorizes a move. Review and confirm a step separately, and use the returned batch to preview a restore. The desktop includes its own offline controls. Checking files updates the estimate in place. Preview rechecks the files and available space.
 
 ## Recoverable goals
 
-Ask Codex to free **another** 20 GB on C: using D: while leaving WeChat alone, or to reach **60 GiB free in total**. Desktop Preview 4.1 has offline controls using the same planner. For a read-only estimate run `python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat` or use `--final 60GiB` instead of `--extra 20GB`.
+Ask Codex to free **another** 20 GB on C: using D: while leaving WeChat alone, or to reach **60 GiB free in total**. Desktop Preview 5 has offline controls using the same planner. For a read-only estimate run `python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat` or use `--final 60GiB` instead of `--extra 20GB`.
 
 Only individually selected Downloads can be staged on a different local NTFS volume. Verify the file list before confirming. The verified copy can become the only copy. Keep the storage folder and local recovery index. Use `holds` and preview `unstage BATCH` to restore without overwriting conflicts. No automatic purge. See the [goal guide in Chinese](references/goals.md).
 

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 from setup_skill import FILES  # noqa: E402
 
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-NAME = "SpaceCleanup-Desktop-Preview4.1-x64"
+NAME = "SpaceCleanup-Desktop-Preview5-x64"
 RUNTIME = (
     "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
     "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",

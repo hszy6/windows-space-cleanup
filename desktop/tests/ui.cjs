@@ -101,6 +101,48 @@ async function main() {
               if (q.goal.mode === 'routine') {
                 const key = checked ? 'downloads' : q.goal.protect.includes('temp') ? null : 'temp';
                 result = {
+                  checkup: q.checkup
+                    ? {
+                        counts: { files: 125, errors: 1, links: 3, excluded: 2 },
+                        configuration_skipped: 0,
+                        hidden: 0,
+                        sections: {
+                          clean: [
+                            {
+                              app: 'Chrome',
+                              kind: 'Cache',
+                              evidence: 'Profile',
+                              bytes: g,
+                              path: fakeName,
+                              how: fakeName,
+                            },
+                          ],
+                          move: [
+                            {
+                              app: 'Test App',
+                              kind: 'Data',
+                              target: 'D:',
+                              evidence: 'App',
+                              bytes: g,
+                              path: fakeName,
+                            },
+                          ],
+                          settings: [
+                            {
+                              app: 'Test IDE',
+                              kind: 'Projects',
+                              action: 'project',
+                              setting: 'Projects',
+                              evidence: 'Folder',
+                              path: fakeName,
+                            },
+                          ],
+                          keep: [],
+                          elsewhere: [],
+                        },
+                        large: [{ path: fakeName, bytes: g }],
+                      }
+                    : null,
                   download_limits,
                   mode: 'routine',
                   current: 140 * g,
@@ -463,6 +505,19 @@ async function main() {
     await page.selectOption('[data-goal=mode]', 'routine');
     await hit('goal');
     assert.equal((await getGoal()).amount, undefined);
+    assert.equal(
+      await page.evaluate(() => window.requests.filter((q) => q.op === 'goal').at(-1).checkup),
+      true,
+    );
+    const startCount = await numberOfScans();
+    for (const section of ['clean', 'move', 'settings']) {
+      const item = page.locator('.survey [data-section=' + section + ']');
+      await item.locator('summary').first().click();
+      assert.equal(await item.locator('article .path').isVisible(), true);
+      assert.equal(await item.locator('img').count(), 0);
+      await item.locator('summary').first().click();
+    }
+    assert.equal(await numberOfScans(), startCount);
     assert.equal(await page.locator('[data-goal=amount]').count(), 0);
     assert.equal(await page.locator('.reading').isVisible(), false);
     assert.equal(await page.locator('.initial-review .explanation dl').isVisible(), false);
@@ -473,6 +528,11 @@ async function main() {
     const beforeKeep = await page.evaluate(() => window.requests.filter((q) => q.op === 'apply').length);
     await hit('goalKeep', 'temp');
     assert((await getGoal()).protect.includes('temp'));
+    assert.equal(
+      await page.evaluate(() => window.requests.filter((q) => q.op === 'goal').at(-1).checkup),
+      false,
+    );
+    assert.equal(await page.locator('.survey').isVisible(), true);
     assert.equal((await getGoal()).baseline, 140 * 2 ** 30);
     assert.equal(await page.locator('[data-action=goalStep]').count(), 0);
     await page.locator('#guide-files summary').click();

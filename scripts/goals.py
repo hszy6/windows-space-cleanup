@@ -139,7 +139,7 @@ def quarantine_config(cfg, spec):
     )
 
 
-def clean_rows(cfg, spec):
+def clean_rows(cfg, spec, details=None):
     groups = []
     checked = {}
     try:
@@ -165,6 +165,8 @@ def clean_rows(cfg, spec):
         root = Path(info["path"])
         if root.drive.upper() != spec["source"]:
             continue
+        if details is not None:
+            details[group] = (info, items)
         size = info["bytes"]
         risk = "medium" if group in ("temp-tree", "dumps") else "low"
         reason = None
@@ -347,7 +349,7 @@ def allocate(result, groups, files, spec):
     return result
 
 
-def plan(q, cfg, private=False, lang="zh"):
+def plan(q, cfg, private=False, lang="zh", details=None):
     spec = normalize(q)
     result = measure(spec, cfg)
     rows = []
@@ -356,7 +358,7 @@ def plan(q, cfg, private=False, lang="zh"):
         if spec["only"] in spec["protect"]:
             result["warnings"].append("protected_scope")
         if spec["only"] != "downloads":
-            rows = clean_rows(cfg, spec)
+            rows = clean_rows(cfg, spec, details)
         if spec["only"] in ("all", "downloads") and "downloads" not in spec["protect"]:
             exclude = exclusions(cfg, spec)
             try:

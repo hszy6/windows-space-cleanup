@@ -149,6 +149,16 @@ def main():
     import goals
 
     goals.register(actions)
+    check = actions.add_parser(
+        "checkup", help="Read-only drive, storage and project-location review"
+    )
+    check.add_argument("--source-drive", default="C:")
+    check.add_argument("--destination-drive", action="append", default=[])
+    check.add_argument("--protect", action="append", choices=goals.PROTECT, default=[])
+    check.add_argument("--protect-path", action="append", default=[])
+    check.add_argument("--output", type=Path, help="New private local HTML report with exact paths")
+    check.add_argument("--progress", action="store_true")
+    check.add_argument("--cancel-file", type=Path)
     settings = actions.add_parser("config")
     settings.add_argument("operation", choices=("init", "show"))
     actions.add_parser("batches", help="List quarantine capacity, age and interrupted batches")
@@ -274,6 +284,24 @@ def main():
         print(json.dumps(dict(operations=operations.history(args.limit))))
         return
     cfg = preferences.load(args.config, init=args.action == "config" and args.operation == "init")
+    if args.action == "checkup":
+        import checkup
+
+        spec = dict(
+            source=args.source_drive,
+            mode="routine",
+            allowed=args.destination_drive,
+            protect=args.protect,
+            exclude=args.protect_path,
+        )
+        with scanning.session(progress=args.progress, cancel_file=args.cancel_file):
+            _, data = checkup.run(spec, cfg, private=bool(args.output))
+        if args.output:
+            import checkup_report
+
+            checkup_report.save(args.output, data)
+        print(json.dumps(checkup.compact(data)))
+        return
     if args.action in ("goal", "goal-step", "holds", "unstage"):
         print(json.dumps(goals.cli(args, cfg)))
         return

@@ -41,7 +41,7 @@ def check(folder):
             if target.stat().st_size < 100:
                 raise ValueError("Empty demo")
         run(installed / "scripts/space.py", "--help")
-        for action in ("goal", "goal-step", "holds", "unstage"):
+        for action in ("checkup", "goal", "goal-step", "holds", "unstage"):
             run(installed / "scripts/space.py", action, "--help")
         run(setup, "uninstall", "--home", home, "--apply")
         if installed.exists() or len(list((home / "skill-backups").glob("*/SKILL.md"))) != 1:

@@ -199,6 +199,28 @@ class Tests(unittest.TestCase):
                 self.assertIn(self.folder.anchor, restored["measured_drives"])
                 self.assertEqual(self.sample.read_bytes(), b"T" * 12000)
 
+    def test_everyday_checkup(self):
+        import checkup
+
+        goal = dict(mode="routine", source=self.folder.drive, only="all", selected=[])
+        self.enterContextCompat(patch.object(e.staging, "downloads", return_value=self.data))
+        self.enterContextCompat(patch.object(checkup.storage, "catalogue", return_value=(
+            {self.data: [checkup.storage.describe("Downloads-registry")]}, 0
+        )))
+        overview = checkup.overview
+        def fixture(drive, entries, exclude):
+            self.assertEqual(drive.drive, self.folder.drive)
+            return overview(self.folder, entries, exclude, self.folder / "users" / "current")
+        with patch.object(checkup, "overview", side_effect=fixture) as scan:
+            initial = e.handle(dict(op="goal", goal=goal, checkup=True))
+            narrow = e.handle(dict(op="goal", goal=dict(goal, only="temp")))
+            self.assertEqual(scan.call_count, 1)
+        self.assertNotIn("checkup", narrow)
+        self.assertEqual(initial["checkup"]["counts"]["files"], 1)
+        self.assertEqual(initial["checkup"]["sections"]["move"][0]["path"], str(self.data))
+        self.assertEqual(self.sample.read_bytes(), b"test data")
+        self.assertFalse(e.operations.home().exists())
+
     def test_goal_does_not_write_or_infer_files(self):
         with patch.object(e.staging, "downloads", return_value=self.data):
             q = dict(mode="extra", amount="1GB", only="downloads", source=self.folder.drive)

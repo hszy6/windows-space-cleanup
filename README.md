@@ -9,24 +9,25 @@
 
 ## 在另一台 Windows 电脑上使用
 
-将下面这段话发给那台电脑上的 Codex。首次安装完成后，后续只需说“帮我清理一下 C 盘”。
+将本版 Skill ZIP 和同名 .sha256 文件放在另一台 Windows 电脑的同一目录，交给 Codex。首次安装后只需说“帮我清理一下 C 盘”。旧版 0.4.x 不含完整体检。
 
-> 请从 https://github.com/hszy6/windows-space-cleanup/releases/tag/v0.4.0-rc.3 下载 Skill 压缩包和对应的 .sha256 文件。核对 SHA-256 后，在临时目录解压，使用 Python 3.10 或更高版本运行包内 setup_skill.py，先预览再安装到当前 Codex 的 skills 目录。已有同版本就直接使用，其他版本先保留并告知我。安装后立即读取 SKILL.md 和 references/routine.md，帮我清理一下 C 盘。先只读检查，一次讲一个建议，说清能腾多少空间、可能影响什么、怎么恢复。下载文件由我逐项勾选。任何文件移动或清理都要先给我看预览，等我明确确认后再执行。
+> 请核对我提供的 windows-space-cleanup-v0.5.0-rc.1.zip 与同名 .sha256，确认一致后解压到新的临时目录。用 Python 3.10 或更高版本运行包内 setup_skill.py，使用当前 Codex 实际主目录，先预览再安装。已有旧版用带备份的 upgrade，同版本直接使用，新版本不降级。读取安装好的 SKILL.md 和 references/checkup.md，直接帮我清理一下 C 盘，一次说明能清什么、哪些软件数据可以搬、哪些软件的项目或保存目录需要改。移动、删除或改设置都要另行确认。
 
 ## 帮我清理一下 C 盘
 
-在 Codex 中直接说“帮我清理一下 C 盘”。[日常清理](references/routine.md)不要求先输入容量。先说明本次能做什么、会影响什么、哪些无法确认，再让你决定是否预览。你可以说“为什么可以动？”“不确定，先留着”或“撤销刚才的清理”。聊天使用 Markdown 和普通回复，选择下载才按需打开本地窗口。
+在 Codex 中直接说“帮我清理一下 C 盘”。[一次体检](references/checkup.md)会检查目标盘上可访问的文件元数据，归纳文件清理、软件数据迁移和新项目保存位置。只读指定的本地设置，例如浏览器下载、OBS 录像、JetBrains 新项目和编辑器文件对话框。凭工程标记无法判断默认值。系统和其他用户的保护区域、未跟随的链接、读取失败等情况会标明。报告含有私人路径，只在本机查看。
 
 ```powershell
+python -B scripts/space.py checkup --source-drive C: --output review.html
 python -B scripts/space.py goal --routine --source-drive C:
 python -B scripts/space.py goal --routine --only downloads --destination-drive D: --pick-downloads
 ```
 
-两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 4.1。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
+两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 5。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
 
 ## 按目标腾空间
 
-可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 4.1 使用同一套离线计算，桌面程序单独提供。勾选下载时在原列表中即时估算，点预览才复核文件。
+可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 5 使用同一套离线计算，桌面程序单独提供。勾选下载时在原列表中即时估算，点预览才复核文件。
 
 ```powershell
 python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat
@@ -84,7 +85,7 @@ python -B examples/demo.py demo.html
 
 ## 安装与调用
 
-推荐从 [Releases](https://github.com/hszy6/windows-space-cleanup/releases) 下载带版本号的 ZIP 及对应 .sha256 文件。用 `Get-FileHash .\windows-space-cleanup-v0.4.0-rc.3.zip -Algorithm SHA256` 核对摘要后解压。在包含 SKILL.md 的目录中执行下列命令。
+推荐从 [Releases](https://github.com/hszy6/windows-space-cleanup/releases) 下载带版本号的 ZIP 及对应 .sha256 文件。用 `Get-FileHash .\windows-space-cleanup-v0.5.0-rc.1.zip -Algorithm SHA256` 核对摘要后解压。在包含 SKILL.md 的目录中执行下列命令。
 
 ```powershell
 python -B setup_skill.py install

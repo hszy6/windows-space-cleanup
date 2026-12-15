@@ -141,6 +141,89 @@ function refreshSelection() {
   $('.selection-bar').innerHTML = selectionBar(r, estimate);
   if (r.mode !== 'routine') $('#goal-numbers').innerHTML = goalNumbers(r, estimate.bytes);
 }
+function checkupView(d) {
+  if (!d) return '';
+  const s = d.sections;
+  const counts = d.counts;
+  const title = {
+    clean: t('文件清理', 'File cleanup'),
+    move: t('软件与数据搬家', 'Data relocation'),
+    settings: t('项目与保存位置', 'Project and save locations'),
+    elsewhere: t('已在其他盘', 'Already on other drives'),
+    keep: t('保留与核对', 'Keep for review'),
+  };
+  const note = {
+    clean: t(
+      '仅预览符合规则的旧文件。缓存请在软件内核对，目录大小不等于可腾空间。',
+      'Preview eligible files first. Review caches in the app. Folder sizes are not projected savings.',
+    ),
+    move: t(
+      '先备份，再用软件内置功能迁移。目标盘按单项容量估算。',
+      'Back up first and use the app’s migration tools. Check capacity for each transfer.',
+    ),
+    settings: t(
+      '已有工程只能说明曾在这里保存。更改默认位置不会搬走原有文件。',
+      'Existing projects do not prove a default. Changes affect future saves only.',
+    ),
+    elsewhere: t(
+      '已识别其他盘的位置或链接，无需重复搬迁。',
+      'These locations or links point to other drives.',
+    ),
+    keep: t('暂时保留，避免影响已有数据或软件运行。', 'Keep these files to protect app data.'),
+  };
+  const list = (files) =>
+    files
+      .map((f) => `<div class="survey-path">${pathText(f.path)}<span>${goalSize(f.bytes)}</span></div>`)
+      .join('');
+  function group(key) {
+    const items = s[key];
+    const first = items[0];
+    let desc = first
+      ? [
+          first.app,
+          first.bytes ? goalSize(first.bytes) : '',
+          items.length > 1 ? '+' + (items.length - 1) : '',
+        ]
+          .filter(Boolean)
+          .join('  ')
+      : t('暂无建议', 'No suggestions');
+    if (d.highlights) {
+      if (key === 'settings' && !d.highlights.setting)
+        desc = t('未发现需优先修改的项目位置', 'No priority change');
+      if (key === 'move' && !d.highlights.relocation) desc = t('暂无优先搬迁项', 'No priority move');
+      if (key === 'clean' && first?.action !== 'preview' && d.highlights.browsers.length) {
+        const top = d.highlights.browsers[0];
+        desc = top.app + t(' 缓存 ', ' cache ') + goalSize(top.bytes);
+      }
+    }
+    const body = items
+      .map((r) => {
+        const kind = key === 'settings' ? t(r.setting, r.kind) : r.kind;
+        const hint =
+          r.evidence === '配置字段'
+            ? t('配置字段', 'Preference')
+            : t(r.evidence, r.action === 'project' ? 'Existing data' : 'Local check');
+        const label = r.target
+          ? volumeName(r.target)
+          : key === 'move'
+            ? t('目标盘待核实', 'Destination unverified')
+            : '';
+        const extra = r.items?.length
+          ? `<details><summary>${t('核对文件', 'Review files')} · ${r.items.length} / ${r.count}</summary>${list(r.items)}</details>`
+          : '';
+        return `<article><div class="survey-path"><strong>${esc(r.app)} · ${esc(kind)}</strong><span>${r.bytes ? goalSize(r.bytes) : ''}</span></div>
+      <p>${esc([hint, label, r.partial && r.bytes ? t('部分统计', 'Partial') : ''].filter(Boolean).join(' · '))}</p>${pathText(r.path)}
+      <p>${esc(t(r.how, ''))}</p>${extra}</article>`;
+      })
+      .join('');
+    return `<details data-section="${key}"><summary>${title[key]}<span>${esc(desc)}</span></summary><p>${note[key]}</p>${body}</details>`;
+  }
+  return `<section class="survey">${['clean', 'move', 'settings'].map(group).join('')}
+  <details><summary>${t('检查范围', 'Review scope')}<span>${num(counts.files)} ${t('个文件', 'files')}</span></summary>
+  <p>${t('读取失败', 'Read errors')} ${num(counts.errors)} · ${t('排除或跳过链接', 'Excluded or linked')} ${num(counts.links + counts.excluded)} · ${t('未解析的配置', 'Skipped preferences')} ${num(d.configuration_skipped)} · ${t('未展示的位置', 'Other locations')} ${num(d.hidden)}</p>
+  ${group('elsewhere')}${group('keep')}${d.large.length ? `<details><summary>${t('大文件 · 仅供核对', 'Large files for review')}</summary>${list(d.large)}</details>` : ''}
+  </details></section>`;
+}
 function routineResult(r) {
   const step = r.steps[0];
   const info = r.guidance?.[step?.key];
@@ -150,7 +233,7 @@ function routineResult(r) {
   const vault = hold.find((s) => vaultReasons.includes(s.reason));
   const title = r.files.length
     ? t('选择要暂存的下载文件', 'Choose downloads to store')
-    : t('暂时没有合适的清理项', 'No eligible items');
+    : t('暂无可立即腾空间的隔离操作', 'No immediate quarantine gains');
   const cause = !step && (vault?.reason || reasons[0]);
   const more = r.skipped.filter((i) => i !== vault || step);
   const rest = [...new Set(r.warnings)].filter((k) => k !== cause && !more.some((s) => s.reason === k));
@@ -165,7 +248,7 @@ function routineResult(r) {
    <h2>${title}</h2>
    ${cause || !r.files.length ? `<p>${vault ? esc(everydayName(vault.key)) + ' · ' + goalSize(vault.bytes) + ' · ' : ''}${esc(goalReason(cause || 'nothing_eligible', r))}</p>` : ''}
    ${vault ? btn('page', t('查看隔离区设置', 'Quarantine settings'), 'settings', 'small', 'settings') : ''}</div>`;
-  return `<div class="review"><div class="initial-review">${info ? impactCard(step, info, r) : emptyState}</div>${downloadChoices(r)}${extra}</div>`;
+  return `<div class="review"><div class="initial-review">${checkupView(r.checkup)}${info ? impactCard(step, info, r) : emptyState}</div>${downloadChoices(r)}${extra}</div>`;
 }
 function restoreShortcut(d) {
   if (!d.batch || !['restore', 'unstage'].includes(d.restore_action)) return '';

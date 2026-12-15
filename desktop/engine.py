@@ -181,7 +181,13 @@ def handle(q, *, token=None, output=None):
     if op == "goal":
         with scanning.session(progress=True):
             lang = q.get("lang", "zh")
-            data = goals.plan(q["goal"], cfg, private=True, lang=lang)
+            if q.get("checkup") is True:
+                import checkup
+
+                data, detail = checkup.run(q["goal"], cfg, lang, private=True)
+                data["checkup"] = checkup.desktop_view(detail, lang)
+            else:
+                data = goals.plan(q["goal"], cfg, private=True, lang=lang)
             if data["files"]:
                 data["guidance"]["downloads"] = goals.guidance.explain({"key": "downloads"}, lang)
             return data

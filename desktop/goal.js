@@ -333,7 +333,7 @@ function invalidateGoal(reset = false) {
     result.innerHTML = '';
   }
 }
-function goalScan() {
+function goalScan(previous = null) {
   for (const el of document.querySelectorAll('[data-goal]')) {
     if (!el.validity.valid) {
       if (el.closest('#goal-options[hidden]')) goalAction('goalOptions');
@@ -344,8 +344,9 @@ function goalScan() {
   const goal = goalSpec();
   request(
     'goal',
-    { goal },
+    { goal, checkup: !previous && goal.mode === 'routine' && goal.only === 'all' },
     (r) => {
+      if (previous) r.checkup = previous;
       invalidateGoal();
       mission.base = { baseline: r.baseline, volume: r.volume };
       mission.report = r;
@@ -353,7 +354,9 @@ function goalScan() {
       render();
       $('#content').scrollTop = 0;
     },
-    t('正在核对可恢复方案', 'Checking recoverable actions'),
+    goal.mode === 'routine' && goal.only === 'all' && !previous
+      ? t('正在检查文件和软件保存位置', 'Checking files and storage settings')
+      : t('正在核对可恢复方案', 'Checking recoverable actions'),
   );
 }
 function goalAction(op, v) {
@@ -388,9 +391,21 @@ function goalAction(op, v) {
     const r = mission.report;
     if (!r?.steps.some((s) => r.guidance[s.key]?.skip === v)) return;
     if (!mission.protect.includes(v)) mission.protect.push(v);
+    const previous = r.checkup;
+    if (previous) {
+      previous.sections.clean = previous.sections.clean.filter(
+        (item) =>
+          item.action !== 'preview' ||
+          (v === 'temp'
+            ? !item.group.startsWith('temp')
+            : v === 'logs'
+              ? !item.group.endsWith('logs')
+              : item.group !== v),
+      );
+    }
     invalidateGoal();
     render();
-    return goalScan();
+    return goalScan(previous);
   }
   if (op === 'goalUndo') {
     const d = mission.receipt;
