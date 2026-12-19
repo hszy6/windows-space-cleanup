@@ -41,6 +41,8 @@ def check(folder):
             if target.stat().st_size < 100:
                 raise ValueError("Empty demo")
         run(installed / "scripts/space.py", "--help")
+        for command in ("check", "plan", "undo"):
+            run("-I", installed / "desktop/storage_plan.py", command, "--help")
         for action in ("checkup", "goal", "goal-step", "holds", "unstage"):
             run(installed / "scripts/space.py", action, "--help")
         run(setup, "uninstall", "--home", home, "--apply")

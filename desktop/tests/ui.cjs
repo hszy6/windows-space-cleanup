@@ -213,6 +213,42 @@ async function main() {
                   },
                 ];
               }
+              if (window.personalized) {
+                result.profile = structuredClone(q.profile || { protect: [], mute: [], groups: [] });
+                result.savedProfile = { protect: [], mute: [], groups: [] };
+                result.apps = {
+                  wechat: '微信',
+                  pip: 'pip',
+                  chrome: 'Chrome',
+                  downloads: 'Windows 下载',
+                  qq: 'QQ',
+                  pictures: '图片',
+                  go: 'Go',
+                };
+                result.presets = {
+                  all: [],
+                  developer: ['cache', 'projects', 'models', 'workspace'],
+                  creator: ['creative', 'downloads', 'pictures', 'videos', 'music'],
+                };
+                result.saved = rules;
+                result.revision = 'fixture';
+                result.baseline = !window.needsBaseline;
+                if (q.sentence === '缓存放 D 盘') result.focus = ['cache'];
+                result.events = { reset: 1, new: 1 };
+                if (q.sentence === '微信不要动') result.profile.protect.push('wechat');
+                for (const r of result.rows) {
+                  r.family = r.key.split('-')[0];
+                  r.group ||= 'cache';
+                  if (r.family === 'downloads') r.event = 'reset';
+                  if (r.family === 'pip') r.event = 'new';
+                  if (
+                    result.profile.mute.includes(r.family) ||
+                    result.profile.protect.includes(r.family) ||
+                    (result.profile.groups.length && !result.profile.groups.includes(r.group))
+                  )
+                    r.skip = 'mute';
+                }
+              }
               if (window.noDrive) result.drives = [];
               if (window.noReady) {
                 result.rows = [];
@@ -222,6 +258,16 @@ async function main() {
                 result.last = { status: 'switching', batch: 'test', created: 1700000000, count: 1 };
               break;
             }
+            case 'storage-watch':
+              result =
+                q.verb === 'status' || q.verb === 'uninstall'
+                  ? { status: 'not_installed' }
+                  : {
+                      status: q.verb === 'pause' ? 'paused' : 'enabled',
+                      current: true,
+                      start: '2026-01-01T10:15:00',
+                    };
+              break;
             case 'rules-downloads':
               result = { rows: [{ id: 'a'.repeat(64), path: fakeName, bytes: g }], skipped: 0 };
               break;
@@ -517,6 +563,92 @@ async function main() {
     assert.equal(await page.locator('#rail .nav, .disk, [data-action=goal]').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.requests.map((q) => q.op)), ['rules', 'ready']);
     if (process.env.WSC_CAPTURE) await page.screenshot({ path: process.env.WSC_CAPTURE });
+    await page.evaluate(() => {
+      window.personalized = true;
+      window.noReady = true;
+      window.needsBaseline = true;
+    });
+    await hit('rulesRefresh');
+    assert.equal(await primary.innerText(), '记住当前规范');
+    await page.evaluate(() => {
+      window.decline = true;
+    });
+    await hit('rulesRemember');
+    const firstSave = await page.evaluate(() =>
+      window.requests.filter((q) => q.op === 'preview').at(-1),
+    );
+    assert.equal(firstSave.remember, true);
+    assert.equal(firstSave.keys.length + firstSave.folders.length, 0);
+    await page.evaluate(() => {
+      window.requests = [];
+    });
+    await page.evaluate(() => {
+      window.noReady = false;
+      window.needsBaseline = false;
+    });
+    await hit('rulesRefresh');
+    assert.equal(await primary.count(), 1);
+    assert.equal(await primary.innerText(), '按规范优化');
+    await hit('rulesFold', 'auto');
+    assert.match(await text(), /新发现/);
+    assert.match(await text(), /回到系统盘/);
+    if (process.env.WSC_CAPTURE)
+      await page.screenshot({ path: process.env.WSC_CAPTURE + '.profile.png' });
+    await hit('rulesPrefs');
+    await page.fill('#pref-text', '缓存放 D 盘');
+    await hit('rulesReview');
+    assert.deepEqual(await page.evaluate(() => [...storagePlan.selected]), ['pip']);
+    await hit('rulesPrefs');
+    await hit('rulesPreset', 'developer');
+    await page.fill('#pref-text', '微信不要动');
+    await page.selectOption('#pref-app', 'chrome');
+    await hit('rulesAddPref', 'mute');
+    await hit('rulesAddPref', 'protect');
+    await hit('rulesRemovePref', 'protect|chrome');
+    assert.equal(await page.locator('#pref-protect').innerText(), '');
+    if (process.env.WSC_CAPTURE) await page.screenshot({ path: process.env.WSC_CAPTURE + '.prefs.png' });
+    await hit('rulesReview');
+    assert.match(await text(), /微信/);
+    assert.deepEqual(await page.evaluate(() => [...storagePlan.selected]), ['pip']);
+    assert.equal(await page.locator('[data-rule-app=downloads]').count(), 0);
+    assert.equal(await page.evaluate(() => window.requests.filter((q) => q.op === 'apply').length), 0);
+    await hit('rulesRefresh');
+    assert.deepEqual(await page.evaluate(() => storagePlan.profile.protect), ['wechat']);
+    await hit('rulesMute', 'pip');
+    assert.equal(await page.evaluate(() => storagePlan.selected.size), 0);
+    await page.evaluate(() => {
+      window.decline = true;
+    });
+    await hit('rulesApply');
+    const remembered = await page.evaluate(() =>
+      window.requests.filter((q) => q.op === 'preview').at(-1),
+    );
+    assert.deepEqual(remembered.keys, []);
+    assert.deepEqual(remembered.folders, []);
+    assert.deepEqual(remembered.profile.mute, ['chrome', 'pip']);
+    assert.equal(remembered.remember, false);
+    await hit('rulesDiscard');
+    assert.equal(await page.evaluate(() => storagePlan.profile.mute.length), 0);
+    await go('settings');
+    assert.equal(
+      await page.evaluate(() =>
+        window.requests.some((q) => q.op === 'storage-watch' && q.verb !== 'status'),
+      ),
+      false,
+    );
+    assert.equal(await page.evaluate(() => window.requests.at(-1).verb), 'status');
+    await page.fill('#watch-time', '10:15');
+    await hit('watch', 'install');
+    assert.equal(await page.evaluate(() => window.requests.at(-1).at), '10:15');
+    await hit('watch', 'pause');
+    await hit('watch', 'resume');
+    await hit('watch', 'uninstall');
+    await go('rules');
+    await page.evaluate(() => {
+      window.personalized = false;
+      window.requests = [];
+      storagePlan = null;
+    });
     await page.evaluate(() => {
       window.studio = true;
     });

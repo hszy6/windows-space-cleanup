@@ -398,3 +398,45 @@ button.fold-title:hover:not(:disabled) {
     flex-wrap: wrap;
   }
 }
+.storage-profile,
+.profile-save,
+.pref-tags {
+  color: var(--sub);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.storage-profile {
+  margin-bottom: 14px;
+}
+.profile-save {
+  justify-content: flex-end;
+  margin: 4px 0 12px;
+}
+.pref-tags[hidden] {
+  display: none;
+}
+#pref-app {
+  max-width: 100%;
+  flex: 1;
+  min-width: 120px;
+}
+#watch-time {
+  width: 124px;
+}
+#pref-options .active-pref,
+.pref-tags button {
+  color: var(--ink);
+  background: var(--tint);
+  border-color: var(--tint);
+}
+.rule-item .event-tag {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rule-item .rule-state .text {
+  display: block;
+  font-size: 12px;
+}

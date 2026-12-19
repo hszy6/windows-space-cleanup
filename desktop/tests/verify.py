@@ -11,7 +11,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
-NAME = "SpaceCleanup-Desktop-Preview8-x64"
+NAME = "SpaceCleanup-Desktop-Preview9-x64"
 
 
 def run(build, scratch):
@@ -60,7 +60,7 @@ def run(build, scratch):
     for name in ("setup-test.png", "overview.png"):
         if (folder / name).stat().st_size < 10000:
             raise ValueError("Missing desktop capture")
-    for suite in ("test_desktop.py", "test_organize.py", "test_phase3.py"):
+    for suite in ("test_desktop.py", "test_organize.py", "test_phase3.py", "test_phase4.py"):
         subprocess.run(
             [str(folder / "runtime/python.exe"), "-I", "-B", str(HERE / suite)],
             env=dict(os.environ, WSC_TEST_TARGET=str(work), WSC_APP=str(folder)),

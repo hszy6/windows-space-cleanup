@@ -1,4 +1,4 @@
 interface:
   display_name: "Windows C 盘空间助手"
-  short_description: "查清 C 盘哪些文件能清、哪些软件能搬、哪些保存位置需要调整"
+  short_description: "分析 C 盘占用，按个人偏好规划软件保存位置并复查后续变化"
   default_prompt: "使用 $windows-space-cleanup 帮我清理一下 C 盘，一次告诉我能清什么、哪些软件数据能搬、哪些项目目录需要改。先不动文件。"

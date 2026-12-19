@@ -20,6 +20,7 @@ import personal
 import preferences
 import space
 import staging
+import standard
 import virtual
 import workapps
 from locations import local_path, plain_path
@@ -200,10 +201,11 @@ def data_source(b, path, cfg):
         )
 
 
-def inspect_item(b, rules, cfg, processes, custom=None):
+def inspect_item(b, rules, cfg, processes, custom=None, prior=None):
     dest = Path(rules[b.group]) / b.leaf
     row = dict(
         key=b.key,
+        family=standard.app_id(b),
         app=b.app,
         group=b.group,
         field=b.field,
@@ -263,7 +265,18 @@ def inspect_item(b, rules, cfg, processes, custom=None):
                 row["mode"] = "copy"
             if plain_path(dest):
                 require(dest.is_dir(), "Destination not a directory")
-                if row["mode"] == "copy" or any(dest.iterdir()):
+                if (
+                    b.key in {"pip", "uv", "npm", "go"}
+                    and prior
+                    and prior.get("active_id") == mg.file_id(dest)
+                    and Path(prior["destination"]) == dest
+                    and not preferences.excluded(dest, [*exclusions(cfg), *cfg["projects"]], True)
+                    and not staging.project(dest)
+                ):
+                    # Never merge two caches. Reconnect only an identified, previously managed directory.
+                    data_source(b, src, cfg)
+                    row.update(mode="setting", reconnect=True)
+                elif row["mode"] == "copy" or any(dest.iterdir()):
                     row["status"] = "conflict"
                     return row
         if b.key == "downloads":
@@ -313,8 +326,13 @@ def startup(cfg):
             if item["mode"] != "docker"
         }
         bindings = adapters(cfg)
+        profile = standard.current(db)
         changed = 0
         for key, item in expected.items():
+            if standard.excluded(
+                profile, item.get("family", standard.family(key, item["field"])), item["group"]
+            ):
+                continue
             b = bindings.get(key)
             try:
                 if not b:
@@ -335,16 +353,43 @@ def startup(cfg):
         return dict(unavailable=True, changed=0)
 
 
-def survey(cfg, custom=None):
+def managed(db):
+    return {
+        item["key"]: item
+        for batch in db["stack"]
+        for item in batch["items"]
+        if item["mode"] != "docker"
+    }
+
+
+def survey(cfg, custom=None, *, profile=None, sentence=None):
     db = history()
+    saved = standard.current(db)
+    profile = saved if profile is None else standard.checked(profile)
     drives = choices()
     rules = (
         custom
         if custom is not None
         else db["rules"] or (suggest(drives[0]["drive"]) if drives else None)
     )
+    focus = []
+    if sentence is not None:
+        require(rules, "No available drive")
+        profile, rules = standard.sentence(sentence, profile, rules, ROOTS, focus=focus)
+        custom = rules
     result = dict(
-        drives=drives, rules=rules, saved=db["rules"], last=last_record(db), rows=[], defaults=ROOTS
+        profile=profile,
+        savedProfile=saved,
+        focus=focus,
+        apps=standard.APPS,
+        presets=standard.PRESETS,
+        revision=standard.revision(db),
+        drives=drives,
+        rules=rules,
+        saved=db["rules"],
+        last=last_record(db),
+        rows=[],
+        defaults=ROOTS,
     )
     system = source_drive()
     result["system"] = dict(drive=system, free=shutil.disk_usage(system + "\\").free)
@@ -361,14 +406,12 @@ def survey(cfg, custom=None):
         result["invalid"] = True
         return result
     result["existing"] = [key for key, value in rules.items() if mg.present(Path(value))]
-    expected = {
-        item["key"]: item["destination"] for batch in db["stack"] for item in batch["items"]
-    }
+    expected = managed(db)
     proc = {}
     overrides = personal.overrides(exclusions(cfg))
     bindings = list(adapters(cfg).values())
     for b in bindings:
-        row = inspect_item(b, rules, cfg, proc, overrides)
+        row = inspect_item(b, rules, cfg, proc, overrides, expected.get(b.key))
         row["drift"] = b.key in expected and row["status"] != "matched" and row["mode"] != "docker"
         result["rows"].append(row)
     result["notes"] = personal.guidance(result["rows"], exclusions(cfg), overrides)
@@ -378,7 +421,7 @@ def survey(cfg, custom=None):
         prior = next(
             (i for i in batch["items"] if i["mode"] == "docker" and i.get("started")), None
         )
-        if prior:
+        if prior and not standard.excluded(profile, "docker", "virtual"):
             result["docker"] = virtual.followup(prior, [*exclusions(cfg), *cfg["projects"]])
             break
     occupied = Counter(
@@ -393,7 +436,10 @@ def survey(cfg, custom=None):
             and occupied[Path(row["destination"])] > 1
         ):
             row["status"] = "conflict"
-    result["startup"] = startup(cfg) if db["stack"] else None
+    result["startup"] = (
+        dict(interrupted=db["stack"][-1]["status"] != "applied", changed=0) if db["stack"] else None
+    )
+    standard.decorate(result, db, profile, expected)
     return result
 
 
@@ -490,6 +536,13 @@ def plan(q, cfg, db):
         "上次任务中断，请先回滚 / Recover previous batch first",
     )
     rules = validate(q["rules"], cfg)
+    previous = standard.current(db)
+    profile = standard.checked(q.get("profile", previous))
+    if "profile" in q or "revision" in q:
+        require(
+            q.get("revision") == standard.revision(db),
+            "存储偏好已变化，请重新检查 / Preferences changed",
+        )
     keys, folders = q["keys"], q["folders"]
     bindings = adapters(cfg)
     for values, allowed in ((keys, bindings), (folders, ROOTS)):
@@ -499,15 +552,27 @@ def plan(q, cfg, db):
             and len(set(values)) == len(values),
             "Unknown or duplicate storage item",
         )
-    require(keys or folders or rules != db["rules"], "没有变化 / No changes")
+    require(
+        keys or folders or rules != db["rules"] or profile != previous or q.get("remember") is True,
+        "没有变化 / No changes",
+    )
+    require(
+        not profile["groups"] or set(folders).issubset(profile["groups"]),
+        "Folder outside chosen scope",
+    )
     require(not q.get("files") or "downloads" in keys, "Select Windows Downloads first")
     items = []
     needed = Counter()
     proc = {}
+    expected = managed(db)
     for index, key in enumerate(keys, 1):
         b = bindings[key]
+        require(
+            not standard.excluded(profile, standard.app_id(b), b.group),
+            "软件已保护、忽略或不在范围内 / Protected or excluded app",
+        )
         progress("checking", index, len(keys), b.app)
-        item = inspect_item(b, rules, cfg, proc)
+        item = inspect_item(b, rules, cfg, proc, prior=expected.get(key))
         require(
             item["status"] == "ready", b.app + " 位置或占用已变化，请重新检查 / Recheck this app"
         )
@@ -567,7 +632,21 @@ def plan(q, cfg, db):
     create_keys = sorted(set(folders) | {item["group"] for item in items})
     if any(i["mode"] in ("wsl", "docker") for i in items):
         create_keys = sorted(set(create_keys) | {"backup"})
+    matched = []
+    for b in bindings.values():
+        if b.key in keys or isinstance(b, virtual.Disk):
+            continue
+        try:
+            raw, _ = b.read()
+            if raw is not None and b.current(raw) == Path(rules[b.group]) / b.leaf:
+                matched.append(mg.signature(b.key)[:32])
+        except ERRORS:
+            continue
     return dict(
+        profile=profile,
+        previous_profile=previous,
+        seen=standard.snapshot(bindings.values()),
+        matched=sorted(matched),
         items=items,
         rules=rules,
         previous=db["rules"],
@@ -767,6 +846,8 @@ def commit(plan, db, cfg):
                         "Copy changed before switch",
                     )
             require(audit.plain(Path(i["destination"])), "Destination changed")
+            if i.get("reconnect"):
+                require(identity(Path(i["destination"])) == i["target_id"], "Cache folder replaced")
             i["started"] = True
             operations.save(history_file(), db)
             b.write(i["before"], i["after"], i["stamp"])
@@ -774,6 +855,8 @@ def commit(plan, db, cfg):
             if i["mode"] == "docker":
                 continue
             require(bindings[i["key"]].read()[0] == i["after"], "Setting did not persist")
+            if i["key"] in ("pip", "uv", "npm", "go"):
+                i["active_id"] = mg.file_id(Path(i["destination"]))
         batch["status"] = "applied"
         db["rules"] = batch["rules"]
         operations.save(history_file(), db)
@@ -908,6 +991,44 @@ def operation(q, cfg, token):
                 "\nDocker's disk location stays unchanged by this tool. Backups are retained."
                 if en
                 else "\n程序不改 Docker 磁盘位置。请在 Docker 中完成迁移，撤销时保留备份。"
+            )
+        if "profile" in p:
+            if not undo and not p["items"]:
+                heading = (
+                    (
+                        "Save preferences and prepare the selected folders. No application settings change."
+                        if en
+                        else "保存规范并准备已选文件夹，不修改软件设置。"
+                    )
+                    if p["folders"]
+                    else (
+                        "Save storage preferences only. No files moved or app settings changed."
+                        if en
+                        else "仅保存存储规范，不移动文件或修改软件设置。"
+                    )
+                )
+            old, new = p["previous_profile"], p["profile"]
+            heading += standard.summary(new, old, en) if undo else standard.summary(old, new, en)
+            if not undo:
+                heading += (
+                    "\nRemember recognized locations for future checks."
+                    if en
+                    else "\n记住本次识别的位置，用于下次比较。"
+                )
+                for k, v in p["rules"].items():
+                    if (p["previous"] or {}).get(k) != v and k not in p["folders"]:
+                        if (
+                            p["previous"]
+                            or v != str(Path(Path(v).anchor) / ROOTS[k])
+                            or not new["groups"]
+                            or k in new["groups"]
+                        ):
+                            labels.append((k if en else standard.CATEGORIES[k]) + "  " + v)
+        if any(i.get("reconnect") for i in p["items"]) and not undo:
+            heading += (
+                "\nReconnect existing caches without merging. Old files remain."
+                if en
+                else "\n重新使用原缓存，不合并或删除系统盘文件。"
             )
         return dict(info, token=expected, summary=heading + "\n\n" + "\n".join(labels))
     require(expected == token, "预览后文件、设置或磁盘已变化，请重新预览 / Preview changed")

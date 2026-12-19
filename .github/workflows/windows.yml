@@ -47,6 +47,8 @@ jobs:
           python -I -B desktop/tests/test_organize.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I -B desktop/tests/test_phase3.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B desktop/tests/test_phase4.py
       - if: matrix.python != '3.12'
         run: python -B -m unittest discover -s tests -v
       - if: matrix.python == '3.12'

@@ -849,7 +849,7 @@ function settings() {
         btn('tools', state.tools ? t('收起', 'Hide') : t('临时显示', 'Show tools')),
       ),
     );
-  const about = '<p>Windows Space Cleanup · Desktop Preview 8</p>';
+  const about = watchCard()+'<p>Windows Space Cleanup · Desktop Preview 9</p>';
   if (!state.tools) return basic + about;
   return (
     basic +
@@ -926,6 +926,7 @@ function page(key) {
   if (key === 'rules' && (state.tools || !storagePlan)) checkRules();
   if (key === 'recover') recoverList();
   if (key === 'trend') schedule('status');
+  if (key === 'settings' && storagePlan?.profile && !dailyCheck) changeWatch('status');
 }
 function schedule(verb) {
   request('schedule', { verb, at: state.at }, (d) => {
@@ -1115,6 +1116,7 @@ function action(op, v) {
     return page('rules');
   }
   if (op.startsWith('rules')) return ruleAction(op, v);
+  if (op==='watch')return changeWatch(v);
   if (op.startsWith('goal')) return goalAction(op, v);
   if (op === 'page') {
     if ($('#modal').open) $('#modal').close();

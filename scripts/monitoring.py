@@ -60,18 +60,24 @@ def powershell(script, **env):
     return result.stdout.decode("utf-8-sig")
 
 
-def schedule(args):
+def schedule(args, *, storage=False):
     if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", args.at):
         raise ValueError("Use HH:MM in local time")
     exe = Path(sys.executable)
     if exe.with_name("pythonw.exe").is_file():
         exe = exe.with_name("pythonw.exe")
-    cmd = ["-I", "-B", str(Path(__file__).resolve().with_name("space.py"))]
-    if args.config:
-        cmd.extend(["--config", str(args.config.absolute())])
-    cmd.extend(["monitor", "run"])
-    if args.backup_reminder:
-        cmd.append("--backup-reminder")
+    if storage:
+        script_path = Path(__file__).resolve().parents[1] / "desktop/guard.py"
+        if not plain(script_path) or not script_path.is_file():
+            raise ValueError("Missing storage checker")
+        cmd = ["-I", "-B", str(script_path), "--daily"]
+    else:
+        cmd = ["-I", "-B", str(Path(__file__).resolve().with_name("space.py"))]
+        if args.config:
+            cmd.extend(["--config", str(args.config.absolute())])
+        cmd.extend(["monitor", "run"])
+        if args.backup_reminder:
+            cmd.append("--backup-reminder")
     if any("%" in v for v in [str(exe), *cmd]):
         raise ValueError("Task paths must not contain environment expansion")
     script = Path(__file__).with_name("schedule.ps1").read_text(encoding="utf-8-sig")
@@ -79,6 +85,7 @@ def schedule(args):
         powershell(
             script,
             WSC_OP=args.operation,
+            WSC_MODE="storage" if storage else "monitor",
             WSC_AT=args.at,
             WSC_PYTHON=str(exe),
             WSC_ARGS=subprocess.list2cmdline(cmd),

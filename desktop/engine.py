@@ -105,6 +105,10 @@ def inventory(cfg, exclude, quick, record):
 
 def handle(q, *, token=None, output=None):
     op = text(q, "op")
+    if op == "storage-watch":
+        import guard
+
+        return guard.schedule(text(q, "verb"), q.get("at", "09:00"))
     if op == "schedule":
         verb = text(q, "verb")
         need(verb in ("status", "preview", "install", "pause", "resume", "uninstall"))
@@ -133,7 +137,14 @@ def handle(q, *, token=None, output=None):
     cfg = preferences.load()
     exclude = [*cfg["exclude"], cfg["quarantine_dir"], str(operations.home())]
     if op == "rules":
-        result = organize.survey(cfg, q.get("rules"))
+        result = organize.survey(
+            cfg, q.get("rules"), profile=q.get("profile"), sentence=q.get("sentence")
+        )
+        if q.get("revision") is not None:
+            need(
+                q["revision"] == result["revision"],
+                "存储规范已更新，请重新检查 / Preferences changed. Reload the plan.",
+            )
         result["appearance"] = appearance(
             operations.read(operations.home() / APPEARANCE, {"theme": "light", "language": "zh"})
         )

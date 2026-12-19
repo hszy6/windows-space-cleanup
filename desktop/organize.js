@@ -53,18 +53,31 @@ function ruleStatus(r) {
   }[r.status];
 }
 function openRules(d, edit = false, previous = null) {
+  d.rows = d.rows.filter((r) => !r.skip);
+  if (previous && d.revision !== previous.revision) previous = null;
   const make = d.saved
     ? []
     : ['projects', 'workspace'].filter(
         (k) => !d.existing?.includes(k) && !d.rows.some((r) => r.group === k && r.mode === 'link'),
       );
-  const selected = new Set(d.rows.filter((r) => r.status === 'ready' && !r.optional).map((r) => r.key));
+  const named = d.focus?.length;
+  const selected = new Set(
+    d.rows
+      .filter((r) => r.status === 'ready' && !r.optional && (!named || d.focus.includes(r.group)))
+      .map((r) => r.key),
+  );
   if (previous) {
     for (const row of d.rows) {
       const old = previous.rows.find((x) => x.key === row.key);
       if (!old || old.status !== 'ready' || row.status !== 'ready') continue;
-      if (!previous.selected.has(row.key)) selected.delete(row.key);
-      else if (row.optional && old.source === row.source && old.destination === row.destination)
+      if (!previous.selected.has(row.key) && !named) selected.delete(row.key);
+      else if (
+        row.optional &&
+        previous.selected.has(row.key) &&
+        !named &&
+        old.source === row.source &&
+        old.destination === row.destination
+      )
         selected.add(row.key);
     }
   }
@@ -74,7 +87,12 @@ function openRules(d, edit = false, previous = null) {
     edit,
     explicit: previous?.explicit || edit,
     dirs: { ...d.rules },
-    make: new Set(previous && (previous.edit || previous.explicit) ? previous.make : make),
+    make: new Set(
+      [...(previous && (previous.edit || previous.explicit) ? previous.make : make)].filter(
+        (k) =>
+          (!named || d.focus.includes(k)) && (!d.profile?.groups.length || d.profile.groups.includes(k)),
+      ),
+    ),
     selected,
     expanded: new Set(previous?.expanded),
     picks: [],
@@ -85,7 +103,7 @@ function openRules(d, edit = false, previous = null) {
 function checkRules(rules, first = false) {
   return request(
     'rules',
-    rules ? { rules } : {},
+    rules ? { rules, profile: storagePlan?.profile, revision: storagePlan?.revision } : {},
     (d) => {
       if (first && d.appearance) {
         state.theme = d.appearance.theme;
@@ -123,15 +141,18 @@ function showRuleFiles(p, d) {
     btn('rulesPicked', t('保留选择', 'Use selection'), 'check', 'primary'),
   );
 }
-function runRules(p, undo) {
+function runRules(p, undo, remember = false) {
   const q = undo
     ? { verb: 'undo-rules', batch: p.last.batch }
     : {
         verb: 'apply-rules',
         rules: p.rules,
-        folders: [...p.make],
-        keys: [...p.selected],
-        files: p.selected.has('downloads') ? p.picks : [],
+        profile: p.profile,
+        revision: p.revision,
+        remember,
+        folders: remember ? [] : [...p.make],
+        keys: remember ? [] : [...p.selected],
+        files: !remember && p.selected.has('downloads') ? p.picks : [],
       };
   request(
     'preview',
@@ -149,6 +170,17 @@ function runRules(p, undo) {
           render();
           request('rules', {}, (fresh) => {
             openRules(fresh);
+            if (!undo && !receipt.rows.length)
+              return modal(
+                t('已记住存储规范', 'Storage preferences saved'),
+                '<p>' +
+                  t(
+                    '已保存下次检查的依据。没有改动软件设置。',
+                    'Future checks will use these preferences. App settings were left in place.',
+                  ) +
+                  '</p>',
+                btn('close', t('完成', 'Done'), 'check', 'primary'),
+              );
             const docker = receipt.rows.find((i) => i.mode === 'docker');
             const hasWsl = receipt.rows.some((i) => i.mode === 'wsl');
             const onlyDocker = docker && receipt.rows.length === 1;
@@ -218,6 +250,19 @@ function ruleAction(op, v) {
   const p = storagePlan;
   if (op === 'rulesRefresh') return checkRules(p?.explicit && !p.invalid ? p.rules : null);
   if (!p) return;
+  if (
+    [
+      'rulesPrefs',
+      'rulesDiscard',
+      'rulesRemember',
+      'rulesAddPref',
+      'rulesRemovePref',
+      'rulesPreset',
+      'rulesReview',
+      'rulesMute',
+    ].includes(op)
+  )
+    return preferenceAction(op, v, p);
   if (op === 'rulesCopy')
     return request('copy-location', { path: v }, () => toast(t('已复制目标路径', 'Location copied')));
   if (op === 'rulesEdit') {
@@ -246,7 +291,7 @@ function ruleAction(op, v) {
       render();
     });
   if (op === 'rulesCheck')
-    return request('rules', { rules: p.dirs }, (d) => {
+    return request('rules', { rules: p.dirs, profile: p.profile, revision: p.revision }, (d) => {
       openRules(d, false, p);
       storagePlan.explicit = true;
       render();

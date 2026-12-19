@@ -3,6 +3,10 @@ $ErrorActionPreference = 'Stop'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $name = "WindowsSpaceCleanup-$sid"
 $tag = "WindowsSpaceCleanup v1 $sid"
+if ($env:WSC_MODE -eq 'storage') {
+    $name = "WindowsSpaceCleanup-Storage-$sid"
+    $tag = "WindowsSpaceCleanup storage v1 $sid"
+}
 $service = New-Object -ComObject Schedule.Service
 $service.Connect()
 $folder = $service.GetFolder('\')
@@ -13,6 +17,11 @@ catch { if ($_.Exception.HResult -ne -2147024894) { throw } }
 if ($task -and ($task.Definition.RegistrationInfo.Description -ne $tag -or
     $task.Definition.Principal.UserId -notin @($sid,[Security.Principal.WindowsIdentity]::GetCurrent().Name))) {
     throw 'Existing task is unrelated'
+}
+if ($task -and $env:WSC_MODE -eq 'storage' -and $op -eq 'resume' -and
+    ($task.Definition.Actions.Count -ne 1 -or $task.Definition.Actions.Item(1).Path -ne $env:WSC_PYTHON -or
+     $task.Definition.Actions.Item(1).Arguments -cne $env:WSC_ARGS)) {
+    throw 'Recreate the check with this installation before resuming'
 }
 if ($op -eq 'install' -or $op -eq 'preview') {
     if ($task -and $op -eq 'install') { throw 'Already installed. Uninstall before replacing.' }
@@ -49,6 +58,12 @@ if ($op -eq 'install' -or $op -eq 'preview') {
 if (!$task) { @{status='not_installed'} | ConvertTo-Json -Compress }
 else {
     $state = if ($task.Enabled) {'enabled'} else {'paused'}
-    @{status=$state; next=$task.NextRunTime.ToString('s'); last_result=$task.LastTaskResult;
-      start=$task.Definition.Triggers.Item(1).StartBoundary} | ConvertTo-Json -Compress
+    $result = @{status=$state; next=$task.NextRunTime.ToString('s'); last_result=$task.LastTaskResult;
+      start=$task.Definition.Triggers.Item(1).StartBoundary}
+    if ($env:WSC_MODE -eq 'storage') {
+        $result.current = ($task.Definition.Actions.Count -eq 1 -and
+            $task.Definition.Actions.Item(1).Path -eq $env:WSC_PYTHON -and
+            $task.Definition.Actions.Item(1).Arguments -ceq $env:WSC_ARGS)
+    }
+    $result | ConvertTo-Json -Compress
 }

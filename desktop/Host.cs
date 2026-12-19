@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Obj = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Desktop")]
-[assembly: AssemblyVersion("0.8.0.0")]
+[assembly: AssemblyVersion("0.9.0.0")]
 
 sealed class Desktop : Form {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
@@ -254,6 +254,17 @@ sealed class Desktop : Form {
                     if (saver.ShowDialog(this) != DialogResult.OK) { Send(new { cancelled=true }); return; }
                     output = saver.FileName;
                     if (File.Exists(output)) throw new IOException(T("请选择新文件名，不覆盖现有报告。","Choose a new filename."));
+                }
+                break;
+            case "storage-watch":
+                string watch = Field(q,"verb");
+                if (watch != "status" && watch != "preview" &&
+                    !Confirm(T("确认更改每日存储位置检查？","Change daily storage checks?") + "\n" +
+                        (watch == "install" ? T("每天 ","Daily ") + Field(q,"at") : watch == "pause" ? T("暂停","Pause") :
+                          watch == "resume" ? T("恢复","Resume") : T("关闭并移除检查任务","Remove check")) +
+                        T("\n只检查已保存的规范并在本机提醒。不会移动文件或修改软件设置。",
+                          "\nLocal checks and notifications only. Files and app settings stay in place."))) {
+                    Send(new { cancelled=true }); return;
                 }
                 break;
             case "schedule":
