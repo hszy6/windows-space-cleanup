@@ -43,6 +43,7 @@ class StorageRules(unittest.TestCase):
         self.fixture(patch.object(Path, "home", return_value=self.home))
         self.docs = self.home / "Documents"
         self.fixture(patch.object(rules.personal, "documents", return_value=self.docs))
+        self.fixture(patch.object(rules.virtual, "registrations", return_value=[]))
         self.media = {key: self.home / name for key, (name, _) in loc.MEDIA.items()}
         self.fixture(patch.object(loc, "known_folder", side_effect=self.media.__getitem__))
 

@@ -849,7 +849,7 @@ function settings() {
         btn('tools', state.tools ? t('收起', 'Hide') : t('临时显示', 'Show tools')),
       ),
     );
-  const about = '<p>Windows Space Cleanup · Desktop Preview 7</p>';
+  const about = '<p>Windows Space Cleanup · Desktop Preview 8</p>';
   if (!state.tools) return basic + about;
   return (
     basic +

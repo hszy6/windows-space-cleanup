@@ -157,7 +157,13 @@ def inspect(binding, row, avoid, processes):
         )
         row["status"] = "matched" if Path(raw) == dst else "elsewhere"
         return row
-    require(not staging.project(src), "Project folder")
+    if binding.field == "ExistingProject":
+        require(
+            not any(mg.present(src / name) for name in (".git", ".hg", ".svn", ".env", ".ssh")),
+            "Protected project",
+        )
+    else:
+        require(not staging.project(src), "Project folder")
     require(src.drive.upper() == os.environ["SystemRoot"][:2].upper(), "Custom user profile")
     for p in reserved(src, dst):
         if preferences.excluded(p, avoid, True) or plain_path(p):

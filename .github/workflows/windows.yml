@@ -45,6 +45,8 @@ jobs:
           $scratch = Join-Path (Split-Path -Parent (Get-Location).Path) ("storage-" + [guid]::NewGuid().ToString("N"))
           $env:WSC_TEST_TARGET = (New-Item -ItemType Directory -Path $scratch).FullName
           python -I -B desktop/tests/test_organize.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B desktop/tests/test_phase3.py
       - if: matrix.python != '3.12'
         run: python -B -m unittest discover -s tests -v
       - if: matrix.python == '3.12'

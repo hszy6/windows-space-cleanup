@@ -146,6 +146,73 @@ async function main() {
                   },
                 ],
               };
+              if (window.studio) {
+                result.rows = [
+                  {
+                    key: 'clone-code',
+                    group: 'projects',
+                    app: 'VS Code',
+                    field: 'git.defaultCloneDirectory',
+                    mode: 'setting',
+                    status: 'ready',
+                    inherited: true,
+                    destination: rules.projects,
+                  },
+                  {
+                    key: 'obs-test',
+                    group: 'creative',
+                    app: 'OBS · Default',
+                    field: 'Recording',
+                    mode: 'setting',
+                    status: 'ready',
+                    source: 'C:\\Videos',
+                    destination: rules.creative + '\\OBS',
+                  },
+                  {
+                    key: 'draft-capcut',
+                    group: 'creative',
+                    app: 'CapCut',
+                    field: 'Drafts',
+                    mode: 'link',
+                    optional: true,
+                    status: 'ready',
+                    source: 'C:\\Drafts',
+                    destination: rules.creative + '\\CapCut',
+                  },
+                  {
+                    key: 'wsl-test',
+                    group: 'virtual',
+                    app: 'Ubuntu',
+                    mode: 'wsl',
+                    optional: true,
+                    status: 'ready',
+                    diskBytes: 16 * g,
+                    source: 'C:\\WSL',
+                    destination: rules.virtual + '\\WSL-Ubuntu',
+                    backup: 'D:\\Backup\\WSL',
+                  },
+                  {
+                    key: 'docker-backup',
+                    group: 'virtual',
+                    app: 'Docker Desktop',
+                    mode: 'docker',
+                    optional: true,
+                    status: 'ready',
+                    diskBytes: 12 * g,
+                    source: 'C:\\Docker',
+                    destination: rules.virtual + '\\Docker',
+                    backup: 'D:\\Backup\\Docker',
+                  },
+                ];
+                result.notes = [
+                  {
+                    kind: 'premiere',
+                    app: 'Premiere Pro',
+                    path: rules.creative + '\\Premiere',
+                    found: false,
+                  },
+                ];
+              }
               if (window.noDrive) result.drives = [];
               if (window.noReady) {
                 result.rows = [];
@@ -170,6 +237,9 @@ async function main() {
               window.hold = false;
               window.deliver({ data: { cancelled: true } });
               return;
+            case 'copy-location':
+              result = { copied: true };
+              break;
             case 'pick':
               result = { path };
               break;
@@ -447,6 +517,48 @@ async function main() {
     assert.equal(await page.locator('#rail .nav, .disk, [data-action=goal]').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.requests.map((q) => q.op)), ['rules', 'ready']);
     if (process.env.WSC_CAPTURE) await page.screenshot({ path: process.env.WSC_CAPTURE });
+    await page.evaluate(() => {
+      window.studio = true;
+    });
+    await hit('rulesRefresh');
+    assert.equal(await primary.count(), 1);
+    assert.match(await text(), /新克隆仓库/);
+    await hit('rulesFold', 'work');
+    const project = page.locator('[data-rule-app=draft-capcut]');
+    const wsl = page.locator('[data-rule-app=wsl-test]');
+    const docker = page.locator('[data-rule-app=docker-backup]');
+    for (const deferred of [project, wsl, docker]) assert.equal(await deferred.isChecked(), false);
+    if (process.env.WSC_CAPTURE) await page.screenshot({ path: process.env.WSC_CAPTURE + '.work.png' });
+    await wsl.check();
+    await project.check();
+    await docker.check();
+    assert.match(await text(), /移动活动磁盘/);
+    assert.match(await text(), /Docker 只备份/);
+    await page.evaluate(() => {
+      window.decline = true;
+    });
+    await hit('rulesApply');
+    assert.deepEqual(
+      await page.evaluate(() => window.requests.filter((r) => r.op === 'preview').at(-1).keys),
+      ['clone-code', 'obs-test', 'wsl-test', 'draft-capcut', 'docker-backup'],
+    );
+    assert.equal(await page.evaluate(() => window.requests.filter((r) => r.op === 'apply').length), 1);
+    await hit('rulesFold', 'manual');
+    await hit('rulesCopy');
+    assert.equal(
+      await page.evaluate(() => window.requests.filter((r) => r.op === 'copy-location').at(-1).path),
+      'D:\\Creative\\Premiere',
+    );
+    await hit('rulesFold', 'auto');
+    for (const key of ['clone-code', 'obs-test', 'wsl-test', 'draft-capcut'])
+      await page.locator('[data-rule-app="' + key + '"]').uncheck();
+    assert.equal(await primary.innerText(), '备份 Docker');
+    await hit('rulesFold', 'auto');
+    await page.evaluate(() => {
+      window.studio = false;
+      window.requests = [];
+    });
+    await hit('rulesRefresh');
     for (const width of [740, 960, 1220]) {
       await page.setViewportSize({ width, height: 720 });
       assert.equal(

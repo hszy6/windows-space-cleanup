@@ -1,4 +1,4 @@
-# 空间助手桌面预览版 7
+# 空间助手桌面预览版 8
 
 适用于安装了 Edge WebView2 运行时和 .NET Framework 4.8 的 x64 Windows 桌面。桌面组件内置独立的 CPython 3.14 运行时。当前为本地测试版，未进行代码签名，Windows 10 兼容性待实机验证。
 
@@ -14,12 +14,12 @@
 打开程序即检查本机保存位置。检查期间不会更改软件设置。程序优先推荐 D 盘，没有 D 盘时按剩余容量推荐其他本地 NTFS 数据盘。只有系统盘时不会改设置。
 
 1. 看首页的 **本次安排**。默认只选择可核实的软件设置和需要准备的工作目录。已有合适位置的项目保持原样。若暂时没有可自动调整的项目，会显示 **重新检查**。退出占用文件的软件后再检查即可。
-2. 点 **一键优化**，核对一次确认框中的位置、数据量和含备份的空间需求。选“否”即可取消。确认后会备份配置、准备目录、复制并验证数据、切换设置并回读。**原件保留，本次不腾出原盘空间。**
+2. 点 **一键优化**，核对一次确认框中的位置、数据量和含备份的空间需求。选“否”即可取消。确认后会备份配置、准备目录、复制并验证数据、切换设置并回读。普通文件夹保留原件，本次不释放原盘空间。若主动选择 WSL，活动磁盘将移到新盘。
 3. 重启有关软件并试存一个文件。环境变量可能需要重新登录后生效。应用无法确认实际写入时，请在软件里检查保存路径。下次启动会重新核对已管理的位置。需要恢复时，在首页点 **撤销上次操作**。
 
 按需展开选项即可。**自动调整保存位置** 可取消某个软件。Windows 下载的 **选择旧文件** 可逐个选取安装包、压缩包和视频，最低 1 MiB，最多展示 500 项。**个人文件，默认不动** 中按文件夹选择图片、音乐、视频、聊天附件和 Codex 工作区。勾选表示复制该文件夹的全部内容，遇到不支持的文件会停止。
 
-**更改位置** 可调整 13 类目录。默认准备或沿用 D:\Projects 和 D:\Codex\Workspace。点 **查看方案** 核对改动。导入或导出 JSON 只涉及目录。预览版 6 的十项目录文件可以导入，新增的三类媒体位置采用下载目录所在盘的默认值。两个版本共用本机记录。已使用新版执行的批次请用新版撤销。
+**更改位置** 可调整 13 类目录。默认准备或沿用 D:\Projects 和 D:\Codex\Workspace。点 **查看方案** 核对改动。导入或导出 JSON 只涉及目录。预览版 6 的十项目录文件可以导入，新增的三类媒体位置采用下载目录所在盘的默认值。各预览版共用本机记录。已使用新版执行的批次请用新版撤销。
 
 | 可识别项目 | 本版实际处理范围 |
 |---|---|
@@ -31,9 +31,25 @@
 | pip、uv、npm、Go、NuGet | 通过对应的用户环境变量调整位置。已有的标准缓存或包目录按工具独立复制 |
 | Gradle | 只在用户目录包含已识别的缓存等目录时调整 GRADLE_USER_HOME。发现自定义配置或脚本时跳过 |
 | Ollama、Hugging Face Hub | 分别处理 OLLAMA_MODELS 和 HF_HUB_CACHE。保留账户和令牌位置。模型库有链接或硬链接时停止迁移 |
-| JetBrains 系列 | 只修改已存在且格式可识别的 defaultProjectDirectory。已有工程保持原位 |
+| JetBrains 系列 | 只修改已存在且格式可识别的 defaultProjectDirectory。已有工程另行选择 |
 
-创作工程、虚拟环境、临时文件、备份等预设可用于建目录。不会据此修改聊天数据库、剪辑软件、系统 TEMP、Docker 或 WSL。目录名称本身不能改变其他软件行为。
+### 项目与创作软件
+
+| 软件 | 确认后可以做什么 | 使用后如何核实 |
+|---|---|---|
+| VS Code、Cursor | 在现有用户设置文件中更新 git.defaultCloneDirectory，其他字段和注释保留 | 打开克隆仓库对话框检查默认路径。已有仓库和普通另存为位置不变 |
+| OBS Studio | 按各配置的当前输出模式更改本地录像目录，默认使用 D:\Creative\OBS | 重开 OBS，录制一个测试片段。旧录像留在原位 |
+| Visual Studio、JetBrains 等 | 在常用项目根目录中识别可单独迁移的工程。Visual Studio 的新仓库位置需在[全局 Git 设置](https://learn.microsoft.com/en-us/visualstudio/version-control/git-settings)中修改，可复制建议路径 | 从原路径打开工程并试编译。含 .git、私密配置或数据库的工程不自动迁移 |
+| 剪映、CapCut | 检查标准 com.lveditor.draft 目录的草稿标记，按整个草稿库迁移 | 重开草稿，核对时间线、素材及导出 |
+| Premiere Pro | 可迁移标准工程目录中包含 .prproj 的独立子文件夹。外部素材请通过[项目管理器](https://helpx.adobe.com/uk/premiere/desktop/organize-media/create-projects/copy-project.html)收集 | 重新检查能提示目标目录是否有工程文件，仍需在 Premiere 中核实素材链接 |
+
+展开 **已有项目与大型数据**，勾选要处理的目录后，和其他设置一起确认。文件夹采用下文的联接和备份方式。只检查常用目录的下一层，如 source\repos、IdeaProjects、Projects、Documents\Premiere Projects。未识别的位置、云端草稿、外部素材、旧录像都不会被自动整理。迁移前先保存工作并退出相关软件。
+
+### WSL 和 Docker Desktop
+
+- **WSL 2** 仅适用于系统盘个人目录内、已停止、能核实登记信息且目录内只有独立 ext4.vhdx 的常规发行版。本机 [WSL 命令](https://github.com/microsoft/WSL/blob/master/localization/strings/en-US/Resources.resw)需要支持 --manage 和 --move。程序先校验离线备份，再调用 WSL 迁移，复查登记位置和磁盘 SHA-256。不会代为关机、注销发行版或单独搬走 VHDX。撤销时如磁盘已更新，先备份当前版本，再由 WSL 将当前数据迁回。中断后内容不符会停止，请保留所有副本。
+- **Docker Desktop** 只支持为已退出且可识别的单个数据盘创建[离线备份](https://docs.docker.com/desktop/settings-and-maintenance/backup-and-restore/)。确认后复制建议位置，在 [Docker 的设置](https://docs.docker.com/desktop/features/wsl/)中打开 Resources → Advanced，更改 Disk image location。完成后返回首页重新检查，手动核对容器、镜像和卷。撤销批次保留备份和 Docker 内的设置。
+- 默认使用 D:\Backup 和 D:\Virtual，需为备份和活动盘分别预留容量。大磁盘全量校验可能耗时较长。操作期间请接通电源，勿启动相关软件。新位置出现文件并不保证软件可正常使用。系统 TEMP 和聊天数据库保持原样。
 
 ### 接收文件夹和工作区
 
@@ -88,7 +104,7 @@
 在仓库根目录运行，使用标准 CPython 3.10+。构建需要 64 位 Windows 与 .NET Framework 的 C# 编译器。构建脚本校验依赖包的 SHA-256，指定已缓存的依赖目录后可离线构建。选择新的输出目录。
 
 ~~~powershell
-python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview7
+python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview8
 ~~~
 
 第三方声明见 runtime/LICENSE.txt、WebView2-LICENSE.txt 和 WebView2-NOTICE.txt。项目本身沿用 NOTICE.md。
@@ -98,8 +114,10 @@ python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-p
 使用普通账户，在 Windows 桌面运行。下面的示例假设临时目录位于 C 盘，D:\Tests 是另一 NTFS 卷上的现有目录。测试会在该目录保留一份独立解包的预览版及窗口截图，不会创建桌面快捷方式或安装计划任务。截图包含本机实时容量，请仅保存在本地。界面回归需要 Node.js、Edge 和 playwright-core，按仓库 CI 的方式设置 NODE_PATH。
 
 ~~~powershell
-python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview7 --scratch D:\Tests
-node desktop/tests/ui.cjs D:\Builds\wsc-preview7\app.html
+python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview8 --scratch D:\Tests
+node desktop/tests/ui.cjs D:\Builds\wsc-preview8\app.html
 ~~~
+
+专项测试通过 Windows 创建未挂载的临时 VHDX，使用测试数据模拟 WSL 登记及移动命令和 Docker 设置。真实客户端迁移仍需单独验收。
 
 第一条复核摘要、安装向导解包与重复安装保护、免安装版和解包结果一致性、启动、自带运行时及两个卷上的临时文件操作。第二条使用模拟的宿主消息，验证界面交互和网络请求。手动验收还需核对托盘交互、系统文件选择框、真实定时触发和通知。发布前按 docs/acceptance.md 另行完成各系统验证。

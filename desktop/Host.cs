@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Obj = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Desktop")]
-[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyVersion("0.8.0.0")]
 
 sealed class Desktop : Form {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
@@ -156,7 +156,7 @@ sealed class Desktop : Form {
         var label = Verbs[verb].ToString();
         if (verb=="apply-rules" || verb=="undo-rules")
             return (verb == "apply-rules" ? T("确认优化存储", "Optimize storage") : T("确认撤销", "Undo changes"))+"\n\n"+Field(result,"summary")+"\n\n"+
-                T("仅改变上述设置及目录，保留原件。确认继续吗？","Keep all originals. Continue with the listed changes?");
+                T("仅执行上述操作。确认继续吗？","Continue with the listed changes?");
         if (Field(result,"action")=="stage")
             label = T("跨盘暂存选中的下载文件。校验后会移除原件，暂存区可能是唯一副本。",
                       "Stage selected downloads. After verification, originals are removed. Stored files may be your only copy.");
@@ -219,6 +219,15 @@ sealed class Desktop : Form {
                 if (!Confirm(summary)) { Send(new { cancelled=true }); return; }
             } else { pending = null; ticket = null; }
             switch (op) {
+            case "copy-location":
+                string location = Field(q,"path");
+                if (location.Length > 512 || !System.Text.RegularExpressions.Regex.IsMatch(location, @"^[a-zA-Z]:\\") ||
+                    location.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
+                    !String.Equals(location, Path.GetFullPath(location), StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Invalid local folder");
+                Clipboard.SetText(location);
+                Send(new { result=new { copied=true } });
+                return;
             case "pick":
                 using (var picker = new FolderBrowserDialog { ShowNewFolderButton = false,
                     Description = T("请选择本地文件夹","Choose a local folder") }) {

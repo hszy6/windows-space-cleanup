@@ -1,5 +1,61 @@
 'use strict';
+function locationCopy(path) {
+  return (
+    '<div class="row">' +
+    pathText(path) +
+    btn('rulesCopy', t('复制目标路径', 'Copy path'), 'dup', 'small', path) +
+    '</div>'
+  );
+}
+function dockerStep() {
+  return t(
+    '打开 Docker Desktop 的设置，在资源的高级选项中将磁盘映像位置改到下方目录。完成后回到这里重新检查。',
+    'In Docker Desktop, open Settings, Resources, Advanced. Change Disk image location to the folder below and recheck.',
+  );
+}
+function storageHint(n) {
+  const text = {
+    account: t(
+      '保留账号和会话目录，仅处理可核实的工作区。',
+      'Account data stays in place. Only verified workspaces are eligible.',
+    ),
+    chat: t(
+      '请在软件中核对存储位置，用自带的迁移功能搬家后再重新检查。',
+      'Check the location in the app. Use its migration tool and recheck.',
+    ),
+    visualstudio: t(
+      '在 Git 设置的全局设置里更改默认仓库位置。新建项目的位置可在“选项”的“项目和解决方案”里调整。',
+      'Change the default repository location in Git Global Settings. Review Projects and Solutions in Options.',
+    ),
+    premiere: n.found
+      ? t(
+          '目标已发现工程文件。请在 Premiere 中打开工程并核对素材链接。',
+          'Project file found. Open it in Premiere and check the media links.',
+        )
+      : t(
+          '打开工程，在“文件”的“项目管理器”中选择“收集文件并复制到新位置”。完成后重新检查。',
+          'In File, open Project Manager. Collect Files and Copy to New Location, then recheck.',
+        ),
+    docker: dockerStep(),
+    wsl: t(
+      '此发行版不支持自动迁移。请先通过 WSL 备份，保留原发行版。',
+      'Automatic move unavailable. Back up with WSL and keep this distribution.',
+    ),
+  }[n.kind];
+  return (
+    '<div class="location-note"><strong>' +
+    esc(n.app) +
+    '</strong><p>' +
+    esc(text) +
+    '</p>' +
+    (['visualstudio', 'premiere', 'docker'].includes(n.kind) ? locationCopy(n.path) : pathText(n.path)) +
+    '</div>'
+  );
+}
 function storageName(r) {
+  if (r.mode === 'wsl') return 'WSL · ' + esc(r.app);
+  if (r.field === 'Drafts') return esc(r.app) + t(' 草稿', ' drafts');
+  if (r.field === 'git.defaultCloneDirectory') return esc(r.app) + t(' 新克隆仓库', ' new clones');
   if (r.key === 'downloads') return t('Windows 下载', 'Windows Downloads');
   if (['pictures', 'videos', 'music'].includes(r.key)) return t('我的', 'My ') + ruleLabels()[r.key];
   if (r.group === 'apps') return esc(r.app) + t('接收的文件', ' attachments');
@@ -8,6 +64,11 @@ function storageName(r) {
 }
 function storageTask(r) {
   if (r.status !== 'ready') return esc(ruleStatus(r) || t('请手动核对', 'Check manually'));
+  if (r.mode === 'docker') return t('仅备份，需在 Docker 内搬家', 'Backup only. Move inside Docker.');
+  if (r.mode === 'wsl') return t('先备份，再由 WSL 移动磁盘', 'Back up, then move with WSL');
+  if (r.field === 'Recording') return t('只改新录像的位置', 'Future recordings only');
+  if (r.field === 'git.defaultCloneDirectory')
+    return t('只改克隆仓库的默认位置', 'Default clone folder only');
   if (r.mode === 'link')
     return t('复制并备份，仍可用原路径打开', 'Copy and back up. Keep original path working.');
   if (r.mode === 'copy')
@@ -32,7 +93,7 @@ function storageRow(p, r) {
         )
       : '';
   return `<div class="rule-item"><label>${select}<span><strong>${storageName(r)}</strong>${r.drift ? '<small>' + t('保存位置已变化', 'Location changed') + '</small>' : ''}</span></label>
-    <div class="rule-location">${r.source ? pathText(r.source) : ''}${ready ? '<b>' + t('改到　', 'To  ') + esc(r.destination) + '</b>' : ''}</div>
+    <div class="rule-location">${r.inherited ? t('未单独指定', 'Not explicitly set') : r.source ? pathText(r.source) : ''}${ready ? '<b>' + (r.mode === 'docker' ? t('备份到　', 'Backup  ') : t('改到　', 'To  ')) + esc(r.mode === 'docker' ? r.backup : r.destination) + '</b>' : ''}${r.diskBytes ? '<small>' + size(r.diskBytes) + '</small>' : ''}</div>
     <div class="rule-state">${storageTask(r)}${pick}</div></div>`;
 }
 function fold(p, key, glyph, label, subtitle, content, count = '') {
@@ -54,6 +115,9 @@ function storageBanner(p, selected, blocked) {
   ];
   const target = drives.length === 1 ? drives[0] : t('其他盘', 'data drives');
   const count = selected.length;
+  const wsl = selected.some((r) => r.mode === 'wsl');
+  const docker = selected.some((r) => r.mode === 'docker');
+  const onlyDocker = docker && count === 1;
   const unchanged = JSON.stringify(p.saved) === JSON.stringify(p.rules);
   const custom = p.explicit && !unchanged;
   const busy = [
@@ -69,51 +133,63 @@ function storageBanner(p, selected, blocked) {
   const available = p.rows.some((r) => r.status === 'ready' && r.optional);
   const title = blocked
     ? t('上次优化未完成', 'Last change interrupted')
-    : count
-      ? t('让新文件优先存到 ', 'Save new files on ') + target
-      : creating.length
-        ? t('在 ', 'Set up folders on ') + target + t(' 准备常用文件夹', '')
-        : custom
-          ? t('保存你的文件夹设置', 'Save your folders')
-          : p.rows.some((r) => r.status === 'ready' && !r.optional)
-            ? t('还没有选择要调整的项目', 'Nothing selected')
-            : done.length
-              ? num(done.length) + t(' 个位置已在 ', ' locations on ') + dataDrive
-              : busy.length
-                ? t('退出相关软件后再检查', 'Close open apps and check again')
-                : t('目前没有需要自动调整的项目', 'No automatic changes needed');
+    : onlyDocker
+      ? t('先备份 Docker 磁盘', 'Back up Docker first')
+      : wsl
+        ? t('备份并迁移 WSL', 'Back up and move WSL')
+        : count
+          ? t('让新文件优先存到 ', 'Save new files on ') + target
+          : creating.length
+            ? t('在 ', 'Set up folders on ') + target + t(' 准备常用文件夹', '')
+            : custom
+              ? t('保存你的文件夹设置', 'Save your folders')
+              : p.rows.some((r) => r.status === 'ready' && !r.optional)
+                ? t('还没有选择要调整的项目', 'Nothing selected')
+                : done.length
+                  ? num(done.length) + t(' 个位置已在 ', ' locations on ') + dataDrive
+                  : busy.length
+                    ? t('退出相关软件后再检查', 'Close open apps and check again')
+                    : t('目前没有需要自动调整的项目', 'No automatic changes needed');
   const text = blocked
     ? t(
         '请先撤销未完成的操作，原件和副本都会保留。',
         'Undo the interrupted batch first. Copies are retained.',
       )
-    : count
+    : docker || wsl
       ? t('已选 ', 'Selected ') +
         num(count) +
-        t(' 项。保留原件，本次不腾出空间。', ' settings. Originals stay. No space is freed now.')
-      : creating.length
-        ? t('只创建文件夹，不移动已有文件。', 'Only creates folders. Existing files stay in place.')
-        : custom
-          ? t('只保存位置，不更改软件设置。', 'Save locations without redirecting apps.')
-          : busy.length
-            ? busy.slice(0, 3).join('、') +
-              t(' 正在运行，已跳过。退出后可重新检查。', ' in use. Close and recheck.')
-            : available
-              ? t(
-                  '如需搬家，请在下方选择个人文件夹。',
-                  'Choose personal folders below to relocate them.',
-                )
-              : t('本次检查未修改任何文件。', 'No files were changed.');
+        t(' 项。', ' operations. ') +
+        (wsl ? t('WSL 将移动活动磁盘。', 'WSL moves its disk. ') : '') +
+        (docker ? t('Docker 只备份。', 'Docker backup only.') : '')
+      : count
+        ? t('已选 ', 'Selected ') +
+          num(count) +
+          t(' 项。保留原件，本次不腾出空间。', ' settings. Originals stay. No space is freed now.')
+        : creating.length
+          ? t('只创建文件夹，不移动已有文件。', 'Only creates folders. Existing files stay in place.')
+          : custom
+            ? t('只保存位置，不更改软件设置。', 'Save locations without redirecting apps.')
+            : busy.length
+              ? busy.slice(0, 3).join('、') +
+                t(' 正在运行，已跳过。退出后可重新检查。', ' in use. Close and recheck.')
+              : available
+                ? t(
+                    '如需搬家，请在下方选择个人文件夹。',
+                    'Choose personal folders below to relocate them.',
+                  )
+                : t('本次检查未修改任何文件。', 'No files were changed.');
   const action = blocked
     ? btn('rulesUndo', t('撤销上次操作', 'Undo last change'), 'recover', 'primary')
     : count || creating.length || custom
       ? btn(
           'rulesApply',
-          count
-            ? t('一键优化', 'Optimize')
-            : creating.length
-              ? t('创建文件夹', 'Create folders')
-              : t('保存位置', 'Save locations'),
+          onlyDocker
+            ? t('备份 Docker', 'Back up Docker')
+            : count
+              ? t('一键优化', 'Optimize')
+              : creating.length
+                ? t('创建文件夹', 'Create folders')
+                : t('保存位置', 'Save locations'),
           '',
           'primary',
         )
@@ -177,7 +253,9 @@ function ruleView() {
     );
   const ready = p.rows.filter((r) => r.status === 'ready');
   const selected = ready.filter((r) => p.selected.has(r.key));
-  const personal = ready.filter((r) => r.optional);
+  const extra = (r) => ['projects', 'creative', 'virtual'].includes(r.group);
+  const personal = ready.filter((r) => r.optional && !extra(r));
+  const work = ready.filter((r) => r.optional && extra(r));
   const automatic = ready.filter((r) => !r.optional);
   const busy = p.rows.filter((r) => r.status === 'busy');
   const skipped = p.rows.filter((r) => !['ready', 'busy', 'matched', 'elsewhere'].includes(r.status));
@@ -194,7 +272,16 @@ function ruleView() {
           if (r.group === 'cache') return app + t(' 缓存', ' cache');
           if (r.group === 'models') return app + t(' 模型', ' models');
           if (r.group === 'downloads') return app + t(' 下载', ' downloads');
-          if (r.group === 'projects') return app + t(' 新项目', ' projects');
+          if (r.field === 'git.defaultCloneDirectory') return app + t(' 新克隆仓库', ' clones');
+          if (r.field === 'Recording') return app + t(' 录像', ' recordings');
+          if (r.field === 'Drafts') return app + t(' 草稿', ' drafts');
+          if (r.mode === 'wsl') return 'WSL · ' + app;
+          if (r.mode === 'docker' && r.status === 'ready') return t('Docker 备份', 'Docker backup');
+          if (r.group === 'projects')
+            return (
+              app +
+              (r.mode === 'link' ? t(' 已有项目', ' existing projects') : t(' 新项目', ' projects'))
+            );
           return app;
         }),
       ),
@@ -208,28 +295,28 @@ function ruleView() {
       make.map(pathText).join('') +
       '</div>'
     : '';
-  const notes = (p.notes || [])
-    .map(
-      (n) =>
-        '<div class="location-note"><strong>' +
-        esc(n.app) +
-        '</strong>' +
-        pathText(n.path) +
-        '<p>' +
-        (n.kind === 'account'
-          ? t(
-              '保留账号和会话目录，仅处理可核实的工作区。',
-              'Account data stays in place. Only verified workspaces are eligible.',
-            )
-          : t(
-              '请在软件设置中核对文件存储位置。使用软件自带的迁移功能后，再点重新检查。',
-              'Check File storage in the app. Use its migration tool and then recheck.',
-            )) +
-        '</p></div>',
-    )
-    .join('');
+  const notes = (p.notes || []).map(storageHint).join('');
+  const docker = p.docker;
+  const followUp = docker
+    ? panel(
+        '<h3>Docker Desktop</h3><p>' +
+          esc(
+            docker.evidence === 'located'
+              ? t(
+                  '新位置已发现磁盘文件，请在 Docker 中确认容器、镜像和卷。',
+                  'Disk found at new location. Verify containers, images and volumes.',
+                )
+              : docker.evidence === 'prepared'
+                ? dockerStep()
+                : t('请先核对 Docker 备份及磁盘位置。', 'Check the Docker backup and location.'),
+          ) +
+          '</p>' +
+          locationCopy(docker.destination),
+      )
+    : '';
   return wrap(
     storageBanner(p, selected, blocked) +
+      (!blocked ? followUp : '') +
       (!blocked
         ? '<div class="plan-title"><h2>' +
           t('本次安排', 'Plan') +
@@ -274,6 +361,23 @@ function ruleView() {
                 automatic.length ? chosen(automatic) : '',
               )
             : '') +
+          (work.length
+            ? fold(
+                p,
+                'work',
+                'folder',
+                t('已有项目与大型数据', 'Projects and large data'),
+                names(work),
+                '<p class="consent-note">' +
+                  t(
+                    '仅处理你勾选的内容。请先保存工作并退出相关软件。',
+                    'Only selected items. Save work and close affected apps first.',
+                  ) +
+                  '</p>' +
+                  list(work),
+                chosen(work),
+              )
+            : '') +
           (personal.length
             ? fold(
                 p,
@@ -309,7 +413,7 @@ function ruleView() {
                 p,
                 'manual',
                 'info',
-                t('保持原位', 'Left in place'),
+                t('需要在软件中核对', 'Review in app'),
                 [
                   names(skipped),
                   ...(p.notes || []).map(

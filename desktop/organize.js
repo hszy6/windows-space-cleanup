@@ -26,7 +26,19 @@ function ruleLabels() {
 }
 function ruleStatus(r) {
   return {
-    busy: t('请先完全退出软件，再检查', 'Close the app and recheck'),
+    busy:
+      r.mode === 'wsl'
+        ? t('请先停止此发行版，再检查', 'Stop this distribution and recheck')
+        : t('请先完全退出软件，再检查', 'Close the app and recheck'),
+    'project-review': t(
+      '含版本库或私密配置，请用开发工具迁移',
+      'Repository or private settings. Relocate in your IDE.',
+    ),
+    'draft-review': t(
+      '未识别草稿格式，请在软件里更改位置',
+      'Unknown draft format. Set the location in the app.',
+    ),
+    'disk-review': t('无法确认离线状态或磁盘格式，已跳过', 'Offline status or disk layout unconfirmed'),
     custom: t('软件另有存储设置，请在软件内核对', 'Check the storage setting in the app'),
     mixed: t('检测到自定义 Gradle 配置，保留原位', 'Custom Gradle files, skipped'),
     managed: t('由管理策略控制', 'Managed by policy'),
@@ -137,22 +149,49 @@ function runRules(p, undo) {
           render();
           request('rules', {}, (fresh) => {
             openRules(fresh);
+            const docker = receipt.rows.find((i) => i.mode === 'docker');
+            const hasWsl = receipt.rows.some((i) => i.mode === 'wsl');
+            const onlyDocker = docker && receipt.rows.length === 1;
             modal(
               undo
-                ? t('已撤销上次优化', 'Previous settings restored')
-                : t('已更新保存位置', 'Settings saved and read back'),
-              `<p>${num(receipt.count)} ${t('项设置', 'settings')} · ${size(receipt.bytes)} ${t('涉及数据', 'data')}</p>` +
-                note(
-                  undo
-                    ? t(
-                        '新位置的文件均保留。通过原路径访问的文件夹已恢复，其他新增文件请到新位置查看。',
-                        'Copies and new files remain at the new locations.',
-                      )
-                    : t(
-                        '已保留原件。请重启相关软件，试存一个文件核对新位置。',
-                        'Originals retained. Restart apps and verify a test save.',
+                ? onlyDocker
+                  ? t('已撤销本批记录，Docker 备份保留', 'Batch undone. Docker backup retained.')
+                  : t('已撤销上次优化', 'Previous settings restored')
+                : onlyDocker
+                  ? t('Docker 已备份，尚未搬家', 'Docker backed up. Move still pending.')
+                  : t('已完成所选操作', 'Selected operations complete'),
+              `<p>${num(receipt.count)} ${t('项操作', 'operations')} · ${size(receipt.bytes)} ${t('涉及数据', 'data')}</p>` +
+                (onlyDocker
+                  ? ''
+                  : note(
+                      undo
+                        ? t(
+                            '已恢复设置。请核对原路径和新位置，备份不会自动清除。',
+                            'Settings restored. Check both locations. Backups kept.',
+                          )
+                        : t(
+                            '请重新打开相关软件，试存一个文件确认新位置。',
+                            'Restart apps and verify a test save.',
+                          ),
+                    )) +
+                (hasWsl
+                  ? note(
+                      t(
+                        'WSL 登记位置和磁盘内容已核对。请启动发行版检查工作环境。',
+                        'WSL path and disk verified. Start the distribution to check your environment.',
                       ),
-                ) +
+                    )
+                  : '') +
+                (docker
+                  ? note(
+                      undo
+                        ? t(
+                            'Docker 的备份和软件内的设置保持不变。',
+                            'Docker backups and settings remain unchanged.',
+                          )
+                        : dockerStep(),
+                    )
+                  : '') +
                 (receipt.notified === false
                   ? note(
                       t('环境变更通知未送达，请重新登录。', 'Sign in again to reload the environment.'),
@@ -161,7 +200,8 @@ function runRules(p, undo) {
                   : '') +
                 receipt.rows
                   .map(
-                    (i) => `<div><b>${esc(i.app)}</b>${pathText(undo ? i.source : i.destination)}</div>`,
+                    (i) =>
+                      `<div><b>${esc(i.app)}</b>${i.mode === 'docker' ? '' : pathText(undo ? i.source : i.destination)}${i.backup ? '<small>' + t('备份', 'Backup') + '</small>' + pathText(i.backup) : ''}${!undo && i.mode === 'docker' ? locationCopy(i.destination) : ''}</div>`,
                   )
                   .join(''),
               btn('close', t('完成', 'Done'), 'check', 'primary'),
@@ -178,6 +218,8 @@ function ruleAction(op, v) {
   const p = storagePlan;
   if (op === 'rulesRefresh') return checkRules(p?.explicit && !p.invalid ? p.rules : null);
   if (!p) return;
+  if (op === 'rulesCopy')
+    return request('copy-location', { path: v }, () => toast(t('已复制目标路径', 'Location copied')));
   if (op === 'rulesEdit') {
     p.initialMake = [...p.make];
     p.edit = true;
