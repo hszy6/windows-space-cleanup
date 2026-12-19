@@ -45,7 +45,6 @@ function ruleStatus(r) {
     matched: t('位置相符', 'Matches'),
     elsewhere: t('已在其他盘，保持现状', 'Already on a data drive'),
     review: t('位置、配置或占用无法核实，已跳过', 'Unverified, skipped'),
-    conflict: t('目标已有数据，不覆盖', 'Target occupied, skipped'),
     ready:
       r.mode === 'copy'
         ? t('校验并复制已有数据，再改设置', 'Verify, copy and switch')
@@ -115,18 +114,22 @@ function checkRules(rules, first = false) {
     t('核对软件的存储设置', 'Checking storage settings'),
   );
 }
+function folderStatus(p, key) {
+  if (!p.existing || p.invalid || p.dirs[key] !== p.rules[key]) return 'unknown';
+  return p.existing.includes(key) ? 'present' : 'missing';
+}
 function ruleEditor(p) {
   const names = ruleLabels();
   return `<div class="rule-edit"><div class="row"><h2>${t('选择保存位置', 'Folders')}</h2><div class="actions">
  ${btn('rulesImport', t('导入', 'Import'), 'folder', 'small')}${btn('rulesExport', t('导出', 'Export'), 'export', 'small')}
  </div></div>
- <p>${t('勾选需要提前创建的空文件夹。软件使用的文件夹会自动创建。', 'Select extra folders to create. App folders are created automatically.')}</p>
+ <p>${t('勾选可单独创建文件夹。迁移个人文件时请在首页选择，无需提前创建。', 'Select folders to create separately. For personal moves, choose the folders on Home and let the app create them.')}</p>
  <div class="rule-drives">${p.drives.map((v) => btn('rulesDrive', t('套用 ', 'Use ') + volumeName(v.drive) + ' · ' + size(v.free), 'disk', 'small', v.drive)).join('')}</div>
  <div class="rule-inputs">${Object.keys(names)
    .map(
      (
        k,
-     ) => `<div><label><input type="checkbox" data-create="${k}" ${p.make.has(k) ? 'checked' : ''}>${names[k]}</label>
+     ) => `<div><label><input type="checkbox" data-create="${k}" ${p.make.has(k) ? 'checked' : ''}>${names[k]}<span data-folder-check="${k}">${folderState(folderStatus(p, k))}</span></label>
  <div class="pathpick"><input spellcheck="false" aria-label="${names[k]}" data-rule="${k}" value="${esc(p.dirs[k])}">${btn('rulesPick', t('浏览', 'Browse'), 'folder', 'small', k)}</div></div>`,
    )
    .join('')}</div>
@@ -170,17 +173,41 @@ function runRules(p, undo, remember = false) {
           render();
           request('rules', {}, (fresh) => {
             openRules(fresh);
-            if (!undo && !receipt.rows.length)
+            if (!undo && !receipt.rows.length) {
+              const folders = receipt.folders || [];
               return modal(
-                t('已记住存储规范', 'Storage preferences saved'),
+                folders.length
+                  ? t('已准备文件夹', 'Folders prepared')
+                  : t('已记住存储规范', 'Storage preferences saved'),
                 '<p>' +
-                  t(
-                    '已保存下次检查的依据。没有改动软件设置。',
-                    'Future checks will use these preferences. App settings were left in place.',
-                  ) +
-                  '</p>',
+                  (folders.length
+                    ? t('仅准备了以下目录，未迁移文件。', 'Folders prepared. No files moved.')
+                    : t(
+                        '仅保存了设置，未创建文件夹或迁移文件。',
+                        'Preferences saved. No folders created or files moved.',
+                      )) +
+                  '</p>' +
+                  folders
+                    .map((k) =>
+                      labeledPath(
+                        ruleLabels()[k],
+                        receipt.rules[k],
+                        folderState(folderStatus(storagePlan, k)),
+                      ),
+                    )
+                    .join(''),
                 btn('close', t('完成', 'Done'), 'check', 'primary'),
               );
+            }
+            const complete = (i) =>
+              !undo &&
+              receipt.batch === fresh.last?.batch &&
+              fresh.rows.some((r) => r.key === i.key && r.completed === 'migration');
+            const needsReview = !undo && receipt.rows.some((i) => isTransfer(i) && !complete(i));
+            if (receipt.rows.some(complete)) {
+              storagePlan.expanded.add('migrated');
+              render();
+            }
             const docker = receipt.rows.find((i) => i.mode === 'docker');
             const hasWsl = receipt.rows.some((i) => i.mode === 'wsl');
             const onlyDocker = docker && receipt.rows.length === 1;
@@ -191,7 +218,11 @@ function runRules(p, undo, remember = false) {
                   : t('已撤销上次优化', 'Previous settings restored')
                 : onlyDocker
                   ? t('Docker 已备份，尚未搬家', 'Docker backed up. Move still pending.')
-                  : t('已完成所选操作', 'Selected operations complete'),
+                  : needsReview
+                    ? t('请复查迁移结果', 'Review the move')
+                    : receipt.rows.every(complete)
+                      ? t('已完成迁移', 'Move complete')
+                      : t('已完成所选操作', 'Selected operations complete'),
               `<p>${num(receipt.count)} ${t('项操作', 'operations')} · ${size(receipt.bytes)} ${t('涉及数据', 'data')}</p>` +
                 (onlyDocker
                   ? ''
@@ -233,7 +264,7 @@ function runRules(p, undo, remember = false) {
                 receipt.rows
                   .map(
                     (i) =>
-                      `<div><b>${esc(i.app)}</b>${i.mode === 'docker' ? '' : pathText(undo ? i.source : i.destination)}${i.backup ? '<small>' + t('备份', 'Backup') + '</small>' + pathText(i.backup) : ''}${!undo && i.mode === 'docker' ? locationCopy(i.destination) : ''}</div>`,
+                      `<div><b>${storageName(i)}</b>${!undo && isTransfer(i) ? (complete(i) ? '<span class="operation-state complete">' + t('已迁移', 'Migrated') + '</span>' : '<span class="folder-state missing">' + t('待核对', 'Review') + '</span>') : ''}${i.mode === 'docker' ? '' : pathText(undo ? i.source : i.destination)}${i.backup ? '<small>' + t('备份', 'Backup') + '</small>' + pathText(i.backup) : ''}${!undo && i.mode === 'docker' ? locationCopy(i.destination) : ''}</div>`,
                   )
                   .join(''),
               btn('close', t('完成', 'Done'), 'check', 'primary'),
@@ -335,7 +366,11 @@ document.addEventListener('input', (e) => {
     d = el.dataset,
     p = storagePlan;
   if (!p) return;
-  if (d.rule) p.dirs[d.rule] = el.value;
+  if (d.rule) {
+    p.dirs[d.rule] = el.value;
+    const status = el.closest('.pathpick').parentElement.querySelector('[data-folder-check]');
+    status.innerHTML = folderState(folderStatus(p, d.rule));
+  }
   if (d.create) p.make[el.checked ? 'add' : 'delete'](d.create);
   if (d.ruleApp) {
     p.selected[el.checked ? 'add' : 'delete'](d.ruleApp);

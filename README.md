@@ -7,7 +7,9 @@
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
 [下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [目录树、导出与监控](docs/experience.md) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
-## 桌面预览版 9 · 按规范优化
+## 桌面预览版 9.1 · 按规范优化
+
+首页区分当前路径、建议位置和计划迁移的目标。未创建的目录会单独标出。已完成的迁移需同时核对批次记录、当前保存位置和目标目录。
 
 在首页打开 **存储偏好**，输入“项目和缓存放 D 盘，微信不动”，或点选开发、创作等范围。核对后可以批量调整，也可以只记住规范。以后打开程序会提示新发现的保存位置和改回系统盘的设置。点 **按规范优化**，一次确认即可处理勾选的项目。设置里的每日检查默认关闭，只在本机提醒。
 
@@ -33,11 +35,11 @@ python -B scripts/space.py goal --routine --source-drive C:
 python -B scripts/space.py goal --routine --only downloads --destination-drive D: --pick-downloads
 ```
 
-两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 9。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
+两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 9.1。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
 
 ## 按目标腾空间
 
-可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 9 使用同一套离线计算，桌面程序单独提供。勾选下载时在原列表中即时估算，点预览才复核文件。
+可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 9.1 使用同一套离线计算，桌面程序单独提供。勾选下载时在原列表中即时估算，点预览才复核文件。
 
 ```powershell
 python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat

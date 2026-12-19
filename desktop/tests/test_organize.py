@@ -372,7 +372,11 @@ class StorageRules(unittest.TestCase):
         rows = self.survey()
         self.assertTrue(all(rows[k]["optional"] for k in before))
         self.run_change(*before, "downloads")
+        complete = self.survey()
+        self.assertEqual(complete["downloads"]["completed"], "setting")
         for key, original in before.items():
+            self.assertEqual(complete[key]["completed"], "migration")
+            self.assertEqual(complete[key]["targetState"], "present")
             self.assertEqual(self.media[key], Path(self.rules[key]))
             self.assertEqual((self.media[key] / "2026/1.jpg").read_text(), key)
             self.assertEqual((original / "2026/1.jpg").read_text(), key)
@@ -380,6 +384,82 @@ class StorageRules(unittest.TestCase):
         self.undo()
         self.assertEqual(self.media, before)
         self.assertTrue((self.target / "Music/new.mp3").is_file())
+        after = self.survey()
+        for key in before:
+            self.assertNotIn("completed", after[key])
+            self.assertEqual(after[key]["targetState"], "present")
+            self.assertEqual(after[key]["status"], "conflict")
+
+    def test_saved_rules_do_not_create_or_move_media(self):
+        for p in self.media.values():
+            p.mkdir()
+        self.q.update(folders=[], remember=True)
+        self.run_change()
+        report = engine.handle(dict(op="rules"))
+        self.assertEqual(report["last"]["folderCount"], 0)
+        self.assertEqual(report["last"]["count"], 0)
+        for row in report["rows"]:
+            if row["key"] in self.media:
+                self.assertEqual(row["targetState"], "missing")
+                self.assertEqual(row["source"], str(self.media[row["key"]]))
+                self.assertNotIn("completed", row)
+        self.assertFalse(list(self.target.iterdir()))
+
+    def test_existing_media_target_is_not_migration_proof(self):
+        for key in ("pictures", "music"):
+            self.media[key].mkdir()
+        self.q.update(folders=["pictures"])
+        self.run_change()
+        report = engine.handle(dict(op="rules"))
+        self.assertEqual(report["last"]["folderCount"], 1)
+        rows = self.survey()
+        self.assertEqual(rows["pictures"]["targetState"], "present")
+        self.assertEqual(rows["pictures"]["status"], "conflict")
+        self.assertNotIn("completed", rows["pictures"])
+        self.media["pictures"] = Path(self.rules["pictures"])
+        self.run_change("music")
+        rows = self.survey()
+        self.assertEqual(rows["pictures"]["status"], "matched")
+        self.assertNotIn("completed", rows["pictures"])
+        self.assertEqual(rows["music"]["completed"], "migration")
+
+    def test_recheck_hides_completion_when_media_target_disappears(self):
+        old = self.media["videos"]
+        self.make(old / "sample.mp4")
+        self.run_change("videos")
+        self.run_change("downloads")
+        self.assertEqual(self.survey()["videos"]["completed"], "migration")
+        path = self.media["videos"]
+        path.rename(self.target / "Other")
+        row = self.survey()["videos"]
+        self.assertEqual(row["targetState"], "missing")
+        self.assertNotIn("completed", row)
+        self.media["videos"] = old
+        row = self.survey()["videos"]
+        self.assertEqual(row["status"], "ready")
+        self.assertNotIn("completed", row)
+
+    def test_status_checks_exact_cache_leaf_not_parent(self):
+        self.make(self.pip / "cache")
+        (self.target / "Cache").mkdir()
+        self.assertEqual(self.survey()["pip"]["targetState"], "missing")
+        self.run_change("pip")
+        self.assertEqual(self.survey()["pip"]["completed"], "migration")
+        row = {"destination": str(self.target / "Cache/pip"), "mode": "copy", "key": "pip"}
+        with patch.object(rules, "plain_path", side_effect=PermissionError()):
+            engine.describe_folders({"last": None, "rows": [row]}, engine.preferences.defaults())
+        self.assertEqual(row["targetState"], "unknown")
+        self.assertNotIn("completed", row)
+
+    def test_interrupted_move_never_claims_completion(self):
+        self.make(self.media["pictures"] / "test.jpg")
+        self.run_change("pictures")
+        db = rules.history()
+        db["stack"][-1]["status"] = "switching"
+        rules.operations.save(rules.history_file(), db)
+        self.assertNotIn("completed", self.survey()["pictures"])
+        self.undo()
+        self.assertNotIn("completed", self.survey()["pictures"])
 
     def test_media_custom_folder_and_conflict(self):
         self.media["pictures"] = self.home / "OneDrive/Pictures"

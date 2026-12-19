@@ -249,6 +249,47 @@ async function main() {
                     r.skip = 'mute';
                 }
               }
+              if (window.mediaDemo) {
+                result.saved = rules;
+                result.profile = result.savedProfile = { groups: [], protect: [], mute: [] };
+                result.baseline = true;
+                const moved = window.mediaDemo === 'moved';
+                const available = window.mediaDemo !== 'initial';
+                result.existing = ['projects', 'cache', 'downloads', ...(available ? ['pictures'] : [])];
+                result.last = {
+                  batch: 'demo',
+                  status: 'applied',
+                  created: 1700000000,
+                  count: moved ? 1 : 0,
+                  folderCount: moved ? 1 : 0,
+                };
+                result.rows = ['pictures', 'music', 'videos'].map((key) => {
+                  const here = key === 'pictures' && available;
+                  return {
+                    key,
+                    group: key,
+                    app: 'Windows · ' + defaults[key],
+                    family: key,
+                    optional: true,
+                    mode: 'copy',
+                    source: here && moved ? rules[key] : 'C:\\Users\\Demo\\' + defaults[key],
+                    status: here ? (moved ? 'matched' : 'conflict') : 'ready',
+                    destination: rules[key],
+                    targetState: here ? 'present' : 'missing',
+                    completed: here && moved ? 'migration' : undefined,
+                  };
+                });
+                result.rows.push({
+                  key: 'downloads',
+                  group: 'downloads',
+                  app: 'Windows',
+                  status: 'matched',
+                  source: rules.downloads,
+                  destination: rules.downloads,
+                  mode: 'setting',
+                  targetState: 'present',
+                });
+              }
               if (window.noDrive) result.drives = [];
               if (window.noReady) {
                 result.rows = [];
@@ -463,6 +504,25 @@ async function main() {
                 setTimeout(() => window.deliver({ data: { cancelled: true } }), 10);
                 return;
               }
+              if (window.rulePending && window.mediaDemo) {
+                window.mediaDemo = window.rulePending.verb === 'apply-rules' ? 'moved' : 'undone';
+                window.rulePending = null;
+                result = {
+                  count: 1,
+                  bytes: g,
+                  batch: 'demo',
+                  rows: [
+                    {
+                      key: 'pictures',
+                      app: 'Windows · Pictures',
+                      mode: 'copy',
+                      source: 'C:\\Users\\Demo\\Pictures',
+                      destination: 'D:\\Pictures',
+                    },
+                  ],
+                };
+                break;
+              }
               if (window.rulePending) {
                 window.savedRules = window.rulePending.rules;
                 window.lastRule = window.savedRules
@@ -563,6 +623,68 @@ async function main() {
     assert.equal(await page.locator('#rail .nav, .disk, [data-action=goal]').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.requests.map((q) => q.op)), ['rules', 'ready']);
     if (process.env.WSC_CAPTURE) await page.screenshot({ path: process.env.WSC_CAPTURE });
+    await page.evaluate(() => {
+      window.mediaDemo = 'initial';
+    });
+    await hit('rulesRefresh');
+    assert.match(await text(), /上次仅保存了规范/);
+    assert.match(await text(), /3 个目标未创建/);
+    await hit('rulesFold', 'personal');
+    const pictureRow = page.locator('[data-location=pictures]');
+    const pictureBox = pictureRow.locator('input');
+    assert.equal(await pictureBox.isChecked(), false);
+    assert.match(await pictureRow.innerText(), /建议/);
+    assert.equal(await pictureRow.locator('.folder-state').innerText(), '未创建');
+    assert.equal(await pictureRow.locator('.operation-state').innerText(), '未选择');
+    assert.equal(await page.locator('main .operation-state.complete').count(), 0);
+    if (process.env.WSC_CAPTURE)
+      await page.screenshot({ path: process.env.WSC_CAPTURE + '.before.png' });
+    await pictureBox.check();
+    assert.equal(await pictureRow.locator('.operation-state').innerText(), '计划迁移');
+    assert.equal(await pictureRow.locator('.folder-state').innerText(), '未创建');
+    assert.equal(await primary.count(), 1);
+    assert.equal(await page.evaluate(() => window.requests.some((q) => q.op === 'apply')), false);
+    await pictureBox.uncheck();
+    assert.equal(await pictureRow.locator('.operation-state').innerText(), '未选择');
+    await hit('rulesEdit');
+    assert.equal(await page.locator('[data-folder-check=pictures]').innerText(), '未创建');
+    assert.equal(await page.locator('[data-folder-check=downloads]').innerText(), '已存在');
+    await page.fill('[data-rule=pictures]', 'D:\\Changed');
+    assert.equal(await page.locator('[data-folder-check=pictures]').innerText(), '待核对');
+    await hit('rulesCancel');
+    await pictureBox.check();
+    await hit('rulesApply');
+    assert.deepEqual(
+      await page.evaluate(() => window.requests.filter((q) => q.op === 'preview').at(-1).keys),
+      ['pictures'],
+    );
+    assert.match(await page.locator('#modal').innerText(), /已完成迁移/);
+    await hit('close');
+    assert.equal(await pictureRow.locator('.operation-state').innerText(), '已迁移');
+    assert.equal(await pictureRow.locator('input').count(), 0);
+    assert.equal(await page.locator('#part-done [data-location=downloads] .complete').count(), 0);
+    await hit('rulesFold', 'personal');
+    await page.locator('[data-rule-app=music]').check();
+    assert.equal(await page.locator('.operation-state.plan').count(), 1);
+    assert.equal(await page.locator('main .operation-state.complete').count(), 1);
+    assert.equal(await page.locator('main .folder-state.missing').count(), 2);
+    if (process.env.WSC_CAPTURE)
+      await page.screenshot({ path: process.env.WSC_CAPTURE + '.states.png', fullPage: true });
+    await page.setViewportSize({ width: 640, height: 760 });
+    assert(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('.rule-item')].every((r) => r.scrollWidth <= r.clientWidth + 1),
+      ),
+    );
+    await page.setViewportSize({ width: 1220, height: 810 });
+    await hit('rulesUndo');
+    await hit('close');
+    assert.equal(await page.locator('main .operation-state.complete').count(), 0);
+    await hit('rulesFold', 'manual');
+    assert.match(await pictureRow.innerText(), /已存在/);
+    assert.match(await pictureRow.innerText(), /不覆盖/);
+    await page.reload();
+    await page.waitForSelector('[data-storage-home]');
     await page.evaluate(() => {
       window.personalized = true;
       window.noReady = true;
@@ -1102,7 +1224,7 @@ async function main() {
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log(
-      'PASS offline Edge: simple home, opt-in files, interruption, storage rules, batch apply/undo, 9 views, 3 viewport widths, goals, everyday review, explanations, uncertainty, undo preview, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
+      'PASS offline Edge: folder existence, planned and verified moves, simple home, opt-in files, interruption, storage rules, batch apply/undo, 9 views, 3 viewport widths, goals, everyday review, explanations, uncertainty, undo preview, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
     );
   } finally {
     await browser.close();

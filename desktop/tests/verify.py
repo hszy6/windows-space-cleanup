@@ -11,7 +11,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
-NAME = "SpaceCleanup-Desktop-Preview9-x64"
+NAME = "SpaceCleanup-Desktop-Preview9.1-x64"
 
 
 def run(build, scratch):

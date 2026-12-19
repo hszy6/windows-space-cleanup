@@ -62,7 +62,74 @@ function storageName(r) {
   if (r.key === 'codex-work') return t('Codex 日常工作区', 'Codex workspace');
   return esc(r.app.replace(' · Default', '').replace(' · Profile ', t(' · 用户 ', ' · Profile ')));
 }
+function folderStateLabel(state) {
+  if (state === 'missing') return t('未创建', 'Not created');
+  if (state === 'present') return t('已存在', 'Exists');
+  return t('待核对', 'Not checked');
+}
+function folderState(state) {
+  return (
+    '<span class="folder-state ' +
+    (state === 'missing' ? 'missing' : '') +
+    '">' +
+    folderStateLabel(state) +
+    '</span>'
+  );
+}
+function isTransfer(r) {
+  return ['copy', 'link', 'wsl'].includes(r.mode);
+}
+function operationBadge(r, selected) {
+  if (r.completed === 'migration') return ['complete', t('已迁移', 'Migrated')];
+  if (r.completed === 'setting') return ['complete', t('已改保存位置', 'Location updated')];
+  if (r.status !== 'ready') return null;
+  if (!selected) return ['idle', t('未选择', 'Not selected')];
+  if (r.mode === 'docker') return ['plan', t('计划备份', 'Backup planned')];
+  return ['plan', isTransfer(r) ? t('计划迁移', 'Move planned') : t('计划改位置', 'Change planned')];
+}
+function labeledPath(label, path, extra = '') {
+  return (
+    '<div class="location-line"><span class="location-key">' +
+    label +
+    '</span>' +
+    pathText(path) +
+    extra +
+    '</div>'
+  );
+}
+function rowPaths(r, selected) {
+  const current = r.inherited ? t('未单独指定', 'Not explicitly set') : r.source;
+  const target = r.mode === 'docker' ? r.backup : r.destination;
+  const same = target === current;
+  const show = target && !same && ['ready', 'busy', 'conflict'].includes(r.status);
+  const label =
+    r.mode === 'docker'
+      ? t('备份', 'Backup')
+      : selected
+        ? t('目标', 'Target')
+        : r.status === 'ready'
+          ? t('建议', 'Suggested')
+          : t('目标', 'Target');
+  return (
+    (current
+      ? labeledPath(
+          t('当前', 'Current'),
+          current,
+          same && r.targetState === 'missing' ? folderState('missing') : '',
+        )
+      : '') +
+    (show ? labeledPath(label, target, folderState(r.targetState)) : '') +
+    (r.diskBytes ? '<small>' + size(r.diskBytes) + '</small>' : '')
+  );
+}
 function storageTask(r) {
+  if (r.completed === 'migration') return t('已核对当前保存位置', 'Current location verified');
+  if (r.completed === 'setting') return t('新文件使用此位置', 'For future saves');
+  if (r.status === 'matched') return t('正在使用此位置', 'Already using this location');
+  if (r.status === 'conflict')
+    return r.targetState === 'present'
+      ? t('目标已存在，不覆盖', 'Destination exists. Will not overwrite.')
+      : t('位置冲突，已跳过', 'Location conflict. Skipped.');
   if (r.status !== 'ready') return esc(ruleStatus(r) || t('请手动核对', 'Check manually'));
   if (r.mode === 'docker') return t('仅备份，需在 Docker 内搬家', 'Backup only. Move inside Docker.');
   if (r.mode === 'wsl') return t('先备份，再由 WSL 移动磁盘', 'Back up, then move with WSL');
@@ -73,16 +140,24 @@ function storageTask(r) {
     return t('只改克隆仓库的默认位置', 'Default clone folder only');
   if (r.mode === 'link')
     return t('复制并备份，仍可用原路径打开', 'Copy and back up. Keep original path working.');
-  if (r.mode === 'copy')
-    return t('复制现有文件，以后也存到这里', 'Copy existing files and redirect future saves');
+  if (r.mode === 'copy') return t('复制文件并更改保存位置', 'Copy files and update location');
   if (r.group === 'projects') return t('只改新项目的位置', 'Set the folder for new projects');
   return t('只改以后保存的位置', 'Change future saves only');
 }
 function storageRow(p, r) {
   const ready = r.status === 'ready';
+  const selected = ready && p.selected.has(r.key);
+  const status = operationBadge(r, selected);
   const select = ready
     ? `<input type="checkbox" data-rule-app="${esc(r.key)}" aria-label="${storageName(r)}" ${p.selected.has(r.key) ? 'checked' : ''}>`
-    : icon(['matched', 'elsewhere'].includes(r.status) ? 'check' : 'info', 17);
+    : icon(
+        r.completed
+          ? 'check'
+          : !r.drift && ['matched', 'elsewhere'].includes(r.status)
+            ? 'folder'
+            : 'info',
+        17,
+      );
   const pick =
     ready && r.key === 'downloads'
       ? btn(
@@ -106,9 +181,27 @@ function storageRow(p, r) {
     r.family && !['matched', 'elsewhere'].includes(r.status)
       ? btn('rulesMute', t('不再提醒', 'Mute'), '', 'text', r.family)
       : '';
-  return `<div class="rule-item"><label>${select}<span><strong>${storageName(r)}</strong>${badge ? '<small class="event-tag">' + badge + '</small>' : ''}</span></label>
-    <div class="rule-location">${r.inherited ? t('未单独指定', 'Not explicitly set') : r.source ? pathText(r.source) : ''}${ready ? '<b>' + (r.mode === 'docker' ? t('备份到　', 'Backup  ') : t('改到　', 'To  ')) + esc(r.mode === 'docker' ? r.backup : r.destination) + '</b>' : ''}${r.diskBytes ? '<small>' + size(r.diskBytes) + '</small>' : ''}</div>
-    <div class="rule-state">${storageTask(r)}${pick}${mute}</div></div>`;
+  const state = status ? '<span class="operation-state ' + status[0] + '">' + status[1] + '</span>' : '';
+  return (
+    '<div class="rule-item" data-location="' +
+    esc(r.key) +
+    '"><label>' +
+    select +
+    '<span><strong>' +
+    storageName(r) +
+    '</strong>' +
+    state +
+    (badge ? '<small class="event-tag">' + badge + '</small>' : '') +
+    '</span></label>' +
+    '<div class="rule-location">' +
+    rowPaths(r, selected) +
+    '</div>' +
+    '<div class="rule-state">' +
+    storageTask(r) +
+    pick +
+    mute +
+    '</div></div>'
+  );
 }
 function fold(p, key, glyph, label, subtitle, content, count = '') {
   const show = p.expanded.has(key);
@@ -158,7 +251,9 @@ function storageBanner(p, selected, blocked) {
         : count
           ? guided
             ? t('有 ', '') + num(changed.length) + t(' 个保存位置需要调整', ' locations to adjust')
-            : t('让新文件优先存到 ', 'Save new files on ') + target
+            : selected.every(isTransfer)
+              ? t('计划迁移 ', 'Move ') + num(count) + t(' 个文件夹到 ', ' folders to ') + target
+              : t('让新文件优先存到 ', 'Save new files on ') + target
           : creating.length
             ? t('在 ', 'Set up folders on ') + target + t(' 准备常用文件夹', '')
             : custom
@@ -265,16 +360,26 @@ function ruleView() {
   if (!p) return panel(row('<h2>' + t('检查本机的保存位置', 'Check save locations') + '</h2>', retry));
   const last = p.last,
     blocked = last && last.status !== 'applied';
+  const recordOnly = last && !blocked && last.count === 0;
   const undo = last
     ? panel(
         row(
           '<div><h3>' +
-            (blocked ? t('上次操作未完成', 'Interrupted batch') : t('上次优化', 'Last change')) +
+            (blocked
+              ? t('上次操作未完成', 'Interrupted batch')
+              : recordOnly
+                ? last.folderCount
+                  ? t('上次仅准备了文件夹', 'Folders prepared only')
+                  : t('上次仅保存了规范', 'Preferences saved only')
+                : t('上次优化', 'Last change')) +
             '</h3><p>' +
             esc(new Date(last.created * 1000).toLocaleString()) +
             ' · ' +
-            num(last.count) +
-            t(' 项', ' settings') +
+            (recordOnly
+              ? last.folderCount
+                ? t('未迁移文件', 'No files moved')
+                : t('未创建文件夹，未迁移文件', 'No folders created or files moved')
+              : num(last.count) + t(' 项', ' settings')) +
             '</p></div>',
           btn('rulesUndo', t('撤销上次操作', 'Undo last change'), 'recover', 'small'),
         ),
@@ -319,7 +424,17 @@ function ruleView() {
       !['ready', 'busy', 'matched', 'elsewhere'].includes(r.status),
   );
   const done = p.rows.filter((r) => !r.drift && ['matched', 'elsewhere'].includes(r.status));
+  const migrated = done.filter((r) => r.completed === 'migration');
+  const inUse = done.filter((r) => r.completed !== 'migration');
   const list = (rows) => rows.map((r) => storageRow(p, r)).join('');
+  const targetSummary = (rows) => {
+    const count = new Set(
+      rows
+        .filter((r) => r.targetState === 'missing')
+        .map((r) => (r.mode === 'docker' ? r.backup : r.destination)),
+    ).size;
+    return count ? ' · ' + num(count) + t(' 个目标未创建', ' targets not created') : '';
+  };
   const headline = (rows, label) =>
     rows.some((r) => r.event === 'new')
       ? t('新发现 · ', 'Detected · ') + label
@@ -353,11 +468,12 @@ function ruleView() {
     ].join(t('、', ', '));
   const chosen = (rows) =>
     t('已选 ', 'Selected ') + num(rows.filter((r) => p.selected.has(r.key)).length) + t(' 项', '');
-  const make = [...p.make].map((k) => p.rules[k]);
+  const make = [...p.make];
   const setup = make.length
     ? '<div class="make-list">' +
-      t('同时准备文件夹', 'Also prepare folders') +
-      make.map(pathText).join('') +
+      make
+        .map((k) => labeledPath(ruleLabels()[k], p.rules[k], folderState(folderStatus(p, k))))
+        .join('') +
       '</div>'
     : '';
   const notes = (p.notes || []).map(storageHint).join('');
@@ -423,7 +539,7 @@ function ruleView() {
                   ? t('自动调整保存位置', 'Automatic changes')
                   : t('准备常用文件夹', 'Prepare folders'),
                 [
-                  names(automatic),
+                  names(automatic) + targetSummary(automatic),
                   make.length
                     ? t('准备文件夹 · ', 'Prepare folders · ') +
                       [...p.make].map((k) => ruleLabels()[k]).join(t('、', ', '))
@@ -441,7 +557,7 @@ function ruleView() {
                 'work',
                 'folder',
                 headline(work, t('已有项目与大型数据', 'Projects and large data')),
-                names(work),
+                names(work) + targetSummary(work),
                 '<p class="consent-note">' +
                   t(
                     '仅处理你勾选的内容。请先保存工作并退出相关软件。',
@@ -458,14 +574,20 @@ function ruleView() {
                 'personal',
                 'shield',
                 personal.some((r) => p.selected.has(r.key))
-                  ? t('已选个人文件夹', 'Selected personal folders')
+                  ? t('个人文件，按需迁移', 'Personal folders · optional')
                   : headline(personal, t('个人文件，默认不动', 'Personal files · opt in')),
-                names(personal),
+                names(personal) + targetSummary(personal),
                 '<p class="consent-note">' +
                   t(
-                    '勾选后会复制整个文件夹，原件保留。聊天只处理接收的文件，不改聊天记录。',
-                    'Checked folders are copied in full. Chat history stays in place.',
+                    '勾选并确认后才会创建目标文件夹、复制文件，原件保留。',
+                    'Only confirmed selections create folders and copy files. Originals stay in place.',
                   ) +
+                  (personal.some((r) => r.group === 'apps')
+                    ? t(
+                        '聊天软件只复制接收的文件。',
+                        ' Only received attachments are copied from chat apps.',
+                      )
+                    : '') +
                   '</p>' +
                   list(personal),
                 chosen(personal),
@@ -500,15 +622,26 @@ function ruleView() {
                 list(skipped) + notes,
               )
             : '') +
-          (done.length
+          (migrated.length
+            ? fold(
+                p,
+                'migrated',
+                'check',
+                t('已完成迁移', 'Completed moves'),
+                names(migrated),
+                list(migrated),
+                num(migrated.length),
+              )
+            : '') +
+          (inUse.length
             ? fold(
                 p,
                 'done',
                 'disk',
-                t('已在合适的位置', 'Already set up'),
-                names(done),
-                list(done),
-                num(done.length),
+                t('已在使用的位置', 'Locations in use'),
+                names(inUse),
+                list(inUse),
+                num(inUse.length),
               )
             : '') +
           '</div>' +

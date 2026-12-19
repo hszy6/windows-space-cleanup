@@ -59,6 +59,58 @@ def appearance(value):
     return value
 
 
+def describe_folders(result, cfg):
+    """Keep live directory checks separate from the proposed rules and the last applied actions."""
+    last = result["last"]
+    managed = {}
+    if last and last["status"] == "applied":
+        db = organize.history()
+        need(
+            organize.standard.revision(db) == result["revision"],
+            "存储规范已更新，请重新检查 / Preferences changed. Reload the plan.",
+        )
+        last["folderCount"] = len(db["stack"][-1].get("folders", []))
+        managed = organize.managed(db)
+    avoid = organize.exclusions(cfg)
+    states = {}
+    for row in result["rows"]:
+        if row.get("skip") or not row.get("destination"):
+            continue
+        # A Docker job prepares a backup, not a move to the proposed disk location.
+        target = row.get("backup") if row["mode"] == "docker" else row["destination"]
+        if not target:
+            continue
+        dest = Path(target)
+        if dest not in states:
+            state = "unknown"
+            try:
+                if not preferences.excluded(dest, avoid):
+                    if not organize.plain_path(dest):
+                        state = "missing"
+                    elif dest.is_dir():
+                        state = "present"
+            except (OSError, ValueError):
+                pass
+            states[dest] = state
+        row["targetState"] = states[dest]
+        prior = managed.get(row["key"])
+        if (
+            not prior
+            or not prior.get("started")
+            or row["status"] != "matched"
+            or states[dest] != "present"
+            or Path(row["source"]) != dest
+            or Path(prior["destination"]) != dest
+            or prior["group"] != row["group"]
+            or row["mode"] == "docker"
+        ):
+            continue
+        if prior["mode"] in ("copy", "link", "wsl") and prior.get("digest"):
+            row["completed"] = "migration"
+        elif prior["mode"] == "setting":
+            row["completed"] = "setting"
+
+
 def changes(q, cfg, exclude, token):
     verb = q["verb"]
     need(verb in (*MOVES, *VAULT, "clean"))
@@ -145,6 +197,7 @@ def handle(q, *, token=None, output=None):
                 q["revision"] == result["revision"],
                 "存储规范已更新，请重新检查 / Preferences changed. Reload the plan.",
             )
+        describe_folders(result, cfg)
         result["appearance"] = appearance(
             operations.read(operations.home() / APPEARANCE, {"theme": "light", "language": "zh"})
         )
