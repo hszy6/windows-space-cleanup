@@ -222,7 +222,7 @@ function checkupView(d) {
   <details><summary>${t('检查范围', 'Review scope')}<span>${num(counts.files)} ${t('个文件', 'files')}</span></summary>
   <p>${t('读取失败', 'Read errors')} ${num(counts.errors)} · ${t('排除或跳过链接', 'Excluded or linked')} ${num(counts.links + counts.excluded)} · ${t('未解析的配置', 'Skipped preferences')} ${num(d.configuration_skipped)} · ${t('未展示的位置', 'Other locations')} ${num(d.hidden)}</p>
   ${group('elsewhere')}${group('keep')}${d.large.length ? `<details><summary>${t('大文件 · 仅供核对', 'Large files for review')}</summary>${list(d.large)}</details>` : ''}
-  </details></section>`;
+  </details>${btn('page', t('查看存储规范', 'Review storage rules'), 'rules', 'small', 'rules')}</section>`;
 }
 function routineResult(r) {
   const step = r.steps[0];

@@ -1,0 +1,158 @@
+.rule-overview {
+  background: var(--hero);
+  box-shadow: none;
+  border: 0;
+}
+.rule-roots,
+.rule-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 28px;
+  margin-top: 18px;
+}
+.rule-roots b,
+.rule-roots small,
+.rule-location b,
+.rule-item small,
+.rule-state b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.rule-roots b {
+  font-size: 15px;
+  font-weight: 550;
+  margin-top: 3px;
+}
+.rule-item {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(100px, 1.7fr) minmax(115px, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 15px 2px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.rule-item label,
+.rule-inputs label,
+.rule-files label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rule-item input,
+.rule-inputs input[type='checkbox'],
+.rule-files input {
+  flex: none;
+  accent-color: var(--ink);
+  width: 16px;
+  height: 16px;
+}
+.rule-item label span {
+  min-width: 0;
+}
+.rule-item label strong {
+  font-weight: 600;
+}
+.rule-state {
+  text-align: right;
+  font-size: 13px;
+  color: var(--sub);
+}
+.rule-state button {
+  display: block;
+  margin-left: auto;
+  padding: 5px 0 0;
+}
+.rule-location b,
+.rule-state b {
+  color: var(--ink);
+  font-weight: 550;
+  font-size: 13px;
+}
+.rule-location .path,
+.rule-files .path {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: break-all;
+}
+.rule-summary .row {
+  margin-bottom: 14px;
+}
+.rule-summary .row .actions {
+  flex: none;
+}
+.rule-empty {
+  padding: 12px 0;
+}
+.rule-edit p,
+.rule-drives,
+.rule-edit > .actions {
+  margin-top: 16px;
+}
+.rule-drives {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rule-inputs label {
+  margin-bottom: 6px;
+}
+.rule-inputs .pathpick input {
+  width: 100%;
+  min-width: 0;
+}
+.rule-inputs .pathpick button {
+  flex: none;
+}
+.rule-fold {
+  padding: 15px 20px;
+  background: var(--card);
+}
+.rule-files {
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.rule-files label {
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.rule-files b {
+  white-space: nowrap;
+  font-size: 12px;
+  margin-left: auto;
+}
+@media (max-width: 1000px) {
+  .rule-item {
+    grid-template-columns: 1fr 1.2fr;
+    gap: 8px;
+  }
+  .rule-state {
+    grid-column: 2;
+    text-align: left;
+  }
+  .rule-state button {
+    margin-left: 0;
+  }
+  .rule-inputs {
+    grid-template-columns: 1fr;
+  }
+  .rule-summary .row {
+    flex-wrap: wrap;
+  }
+}
+
+.overview .storage-entry {
+  background: var(--tint);
+  color: var(--ink);
+  border-color: transparent;
+}
+@media (max-width: 900px) {
+  .overview {
+    flex-wrap: wrap;
+  }
+  .overview .actions {
+    gap: 4px;
+  }
+}

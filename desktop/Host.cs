@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Obj = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Desktop")]
-[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.6.0.0")]
 
 sealed class Desktop : Form {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
@@ -143,6 +143,7 @@ sealed class Desktop : Form {
     }
 
     static readonly Obj Verbs = new Obj {
+        {"apply-rules","应用存储规范 / Apply storage rules"}, {"undo-rules","撤销上批设置 / Undo storage rules"},
         {"goal-step","执行目标方案中的单项 / Apply one step"}, {"unstage","恢复暂存文件 / Restore downloads"},
         {"clean","移入隔离区 / Quarantine"}, {"restore","恢复文件 / Restore"}, {"purge","永久清除隔离副本 / Permanently purge"},
         {"repair","清理已核实的中断副本 / Repair"}, {"move","迁移并建立联接 / Move"}, {"resume","继续迁移 / Resume"},
@@ -153,6 +154,9 @@ sealed class Desktop : Form {
     string Description(Obj request, Obj result) {
         var verb = Field(request,"verb");
         var label = Verbs[verb].ToString();
+        if (verb=="apply-rules" || verb=="undo-rules")
+            return label+"\n\n"+Field(result,"summary")+"\n\n"+
+                T("仅改变上述设置及目录，保留原件。确认继续吗？","Keep all originals. Continue with the listed changes?");
         if (Field(result,"action")=="stage")
             label = T("跨盘暂存选中的下载文件。校验后会移除原件，暂存区可能是唯一副本。",
                       "Stage selected downloads. After verification, originals are removed. Stored files may be your only copy.");
@@ -222,6 +226,19 @@ sealed class Desktop : Form {
                     else Send(new { cancelled=true });
                 }
                 return;
+            case "rules-import":
+                using (var import = new OpenFileDialog { Filter="JSON|*.json", RestoreDirectory=true }) {
+                    if (import.ShowDialog(this) != DialogResult.OK) { Send(new { cancelled=true }); return; }
+                    output = import.FileName;
+                }
+                break;
+            case "rules-export":
+                using (var export = new SaveFileDialog { Filter="JSON|*.json", FileName="StorageRules.json", RestoreDirectory=true }) {
+                    if (export.ShowDialog(this) != DialogResult.OK) { Send(new { cancelled=true }); return; }
+                    output = export.FileName;
+                    if (File.Exists(output)) throw new IOException(T("请使用新文件名。","Choose a new name."));
+                }
+                break;
             case "export":
                 using (var saver = new SaveFileDialog { Filter="HTML|*.html|Excel|*.xlsx|CSV|*.csv",
                         FileName="Space-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), RestoreDirectory=true }) {
@@ -244,7 +261,7 @@ sealed class Desktop : Form {
                     Send(new { cancelled=true }); return;
                 }
                 break;
-            case "goal": case "inventory": case "tree": case "duplicates": case "groups":
+            case "rules": case "rules-downloads": case "goal": case "inventory": case "tree": case "duplicates": case "groups":
                 cancellable = true; break;
             case "apply": case "record": case "overview": case "appearance": case "recovery": case "verify": case "preview":
                 break;

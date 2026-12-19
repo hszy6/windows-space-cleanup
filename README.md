@@ -7,6 +7,10 @@
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
 [下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [目录树、导出与监控](docs/experience.md) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
+## 桌面预览版 6 · 一键优化存储
+
+打开 **一键优化存储**，统一设置项目、下载、工具缓存和 AI 模型目录。核对应用列表并确认一次，即可批量应用支持的设置，按需复制已有数据。程序保留原件、支持按批撤销配置，并在下次启动复查。个人下载文件需要逐个选择。桌面程序与 Skill 单独打包，支持范围及构建方式见 [桌面版说明](desktop/README.md)。
+
 ## 在另一台 Windows 电脑上使用
 
 将本版 Skill ZIP 和同名 .sha256 文件放在另一台 Windows 电脑的同一目录，交给 Codex。首次安装后只需说“帮我清理一下 C 盘”。旧版 0.4.x 不含完整体检。
@@ -23,11 +27,11 @@ python -B scripts/space.py goal --routine --source-drive C:
 python -B scripts/space.py goal --routine --only downloads --destination-drive D: --pick-downloads
 ```
 
-两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 5。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
+两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 6。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
 
 ## 按目标腾空间
 
-可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 5 使用同一套离线计算，桌面程序单独提供。勾选下载时在原列表中即时估算，点预览才复核文件。
+可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 6 使用同一套离线计算，桌面程序单独提供。勾选下载时在原列表中即时估算，点预览才复核文件。
 
 ```powershell
 python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat

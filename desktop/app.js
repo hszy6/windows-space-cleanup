@@ -44,6 +44,7 @@ const size = (n) => {
 };
 const date = (ts) => new Date(ts * 1000).toLocaleDateString('sv-SE');
 const paths = {
+  rules: 'M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M11 16v4',
   home: 'M3 4h7v8H3z M14 4h7v4h-7z M3 16h7v4H3z M14 12h7v8h-7z',
   tree: 'M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M11 3v18M11 13h10M16 13v8',
   clean: 'M5 11l6-5 8 8-5 6a3 3 0 0 1-4 0l-6-5a3 3 0 0 1 1-4ZM14 9l6-6M5 16l3-3M8 19l3-3M16 20h5',
@@ -73,6 +74,7 @@ const logo = `<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"
 function titles() {
   return {
     home: t('磁盘概览', 'Overview'),
+    rules: t('存储规范', 'Storage rules'),
     tree: t('空间分析', 'Disk analysis'),
     clean: t('智能清理', 'Cleanup'),
     move: t('软件搬家', 'Migration'),
@@ -159,7 +161,7 @@ function rail() {
       .join('') +
     '</nav>';
   $('#rail').innerHTML = `<div class="brand">${logo}<div>${t('空间助手', 'Space')}</div></div>
-    ${nav(['home', 'tree', 'trend'])}${nav(['clean', 'move', 'dup', 'recover'])}
+    ${nav(['home', 'rules', 'tree', 'trend'])}${nav(['clean', 'move', 'dup', 'recover'])}
     <div class="foot">${nav(['settings', 'tray'])}</div>`;
 }
 
@@ -190,7 +192,15 @@ function request(op, args, done, title = '') {
   if (current) return;
   current = { op, done };
   const cancel = $('#progress button');
-  cancel.hidden = !['inventory', 'tree', 'duplicates', 'groups', 'goal'].includes(op);
+  cancel.hidden = ![
+    'inventory',
+    'tree',
+    'duplicates',
+    'groups',
+    'goal',
+    'rules',
+    'rules-downloads',
+  ].includes(op);
   cancel.textContent = t('取消扫描', 'Cancel scan');
   $('#running').textContent = title || t('正在读取本机数据', 'Reading local data');
   $('#counts').textContent = t('请稍候…', 'Please wait…');
@@ -200,6 +210,17 @@ function request(op, args, done, title = '') {
 host.addEventListener('message', ({ data }) => {
   if (!current) return;
   if (data.progress) {
+    if (data.progress.stage) {
+      const { stage, position, total, app } = data.progress;
+      const label = {
+        checking: t('检查', 'Checking'),
+        copying: t('准备目录与副本', 'Preparing copies'),
+        switching: t('验证并切换', 'Verifying and switching'),
+        restoring: t('恢复设置', 'Restoring settings'),
+      }[stage];
+      $('#counts').textContent = label + ' · ' + app + ' · ' + position + ' / ' + total;
+      return;
+    }
     $('#counts').textContent =
       `${num(data.progress.entries)} ${t('项', 'entries')} · ${Math.floor(data.progress.seconds)} s`;
     return;
@@ -261,7 +282,7 @@ function home() {
   const form = goalForm();
   const top = `<header class="overview"><h1>${titles().home}</h1><div class="actions">
     ${btn('refresh', t('刷新', 'Refresh'), '', 'ghost')}
-    ${btn('inventory', t('扫描目录', 'Scan folders'), 'folder', 'ghost')}</div></header>`;
+    ${btn('inventory', t('扫描目录', 'Scan folders'), 'folder', 'ghost')}${btn('page', storageLaunchLabel(), 'rules', 'storage-entry', 'rules')}</div></header>`;
   if (!drives.length) return top + note(t('未发现可用的本地磁盘', 'No available local drives'));
   const volumes = `<section class="volumes"><h2>${t('本地磁盘', 'Local drives')}</h2>${drives.map(diskCard).join('')}</section>`;
   const inventory = state.folders
@@ -493,6 +514,7 @@ function migration() {
         '迁移普通用户数据目录，保留软件原来的访问路径。',
         'Move user data folders while keeping the original access path.',
       ),
+      btn('page', t('批量设置存储位置', 'Set app locations'), 'rules', '', 'rules'),
     ) +
     tabs(
       'moveMode',
@@ -682,7 +704,9 @@ function recovery() {
       '恢复时跳过已存在的文件，保留隔离副本。',
       'Restore skips conflicts and retains the quarantined copies.',
     ),
-    btn('rollbackPage', t('迁移回滚', 'Roll back migration'), 'move', '', 'move') + refresh(),
+    btn('page', t('撤销存储设置', 'Undo storage settings'), 'rules', 'small', 'rules') +
+      btn('rollbackPage', t('迁移回滚', 'Roll back migration'), 'move', '', 'move') +
+      refresh(),
   );
   if (!d) return head;
   const action = (verb, b) => btn('batch', labels()[verb], '', 'small', verb + ':' + b);
@@ -790,7 +814,7 @@ function settings() {
       btn('save', t('保存设置', 'Save preferences'), 'check', 'primary'),
     )}</form>` +
     scheduleView() +
-    `<p>Windows Space Cleanup · Desktop Preview 5 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
+    `<p>Windows Space Cleanup · Desktop Preview 6 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
   );
 }
 function render() {
@@ -799,6 +823,7 @@ function render() {
   rail();
   const views = {
     home,
+    rules: ruleView,
     tree: analysis,
     clean: cleanup,
     dup: duplicates,
@@ -816,6 +841,7 @@ function overview(first = false) {
     state.history = d.history;
     state.health = d.health;
     state.options = d.options;
+    state.storageStatus = d.storageStatus;
     state.theme = d.appearance.theme;
     state.lang = d.appearance.language;
     state.minimum = d.options.min_mib;
@@ -834,6 +860,7 @@ function page(key) {
   state.page = key;
   $('#content').scrollTop = 0;
   render();
+  if (key === 'rules') checkRules();
   if (key === 'recover') recoverList();
   if (key === 'trend') schedule('status');
 }
@@ -1015,6 +1042,7 @@ function action(op, v) {
     return;
   }
   if (current) return;
+  if (op.startsWith('rules')) return ruleAction(op, v);
   if (op.startsWith('goal')) return goalAction(op, v);
   if (op === 'page') {
     if ($('#modal').open) $('#modal').close();

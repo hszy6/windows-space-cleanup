@@ -63,6 +63,68 @@ async function main() {
             case 'overview':
               result = overview;
               break;
+            case 'rules':
+            case 'rules-import': {
+              const defaults = {
+                projects: 'Projects',
+                workspace: 'Workspace',
+                cache: 'Cache',
+                models: 'AI\\Models',
+                downloads: 'Downloads',
+                temp: 'Temp',
+                apps: 'AppData',
+                creative: 'Creative',
+                virtual: 'Virtual',
+                backup: 'Backup',
+              };
+              const rules =
+                q.rules ||
+                window.savedRules ||
+                Object.fromEntries(Object.entries(defaults).map(([k, v]) => [k, 'D:\\' + v]));
+              result = {
+                rules,
+                defaults,
+                saved: window.savedRules,
+                last: window.lastRule,
+                drives: [{ drive: 'D:', free: 60 * g }],
+                rows: [
+                  {
+                    key: 'downloads',
+                    app: 'Windows',
+                    field: 'Downloads',
+                    source: 'C:\\Downloads',
+                    destination: rules.downloads,
+                    mode: 'setting',
+                    status: 'ready',
+                  },
+                  {
+                    key: 'pip',
+                    app: 'pip',
+                    field: 'PIP_CACHE_DIR',
+                    source: 'C:\\pip',
+                    destination: rules.cache + '\\pip',
+                    mode: 'copy',
+                    status: 'ready',
+                  },
+                  {
+                    key: 'chrome-Default',
+                    app: fakeName,
+                    status: 'busy',
+                    field: 'download.default_directory',
+                    source: fakeName,
+                    destination: rules.downloads,
+                  },
+                  { key: 'go', app: 'Go', field: 'GOCACHE', status: 'matched', source: rules.cache },
+                ],
+              };
+              break;
+            }
+            case 'rules-downloads':
+              result = { rows: [{ id: 'a'.repeat(64), path: fakeName, bytes: g }], skipped: 0 };
+              break;
+            case 'rules-export':
+              result = { file: path };
+              break;
             case 'inventory':
               window.deliver({ data: { progress: { entries: 100, seconds: 2 } } });
               if (window.hold) return;
@@ -213,6 +275,11 @@ async function main() {
               break;
             }
             case 'preview':
+              if (q.verb.endsWith('-rules')) {
+                window.rulePending = q;
+                result = { action: q.verb, canApply: true };
+                break;
+              }
               window.goalPreview = q.verb === 'goal-step';
               window.routine = window.goalPreview && q.goal.mode === 'routine';
               if (window.routine && q.step === 'temp') {
@@ -238,6 +305,15 @@ async function main() {
               };
               break;
             case 'apply':
+              if (window.rulePending) {
+                window.savedRules = window.rulePending.rules;
+                window.lastRule = window.savedRules
+                  ? { count: 1, bytes: g, batch: 'test', status: 'applied', created: 1700000000 }
+                  : null;
+                result = { count: 1, bytes: g, rows: [] };
+                window.rulePending = null;
+                break;
+              }
               if (window.routine) {
                 result = {
                   mode: 'routine',
@@ -324,6 +400,38 @@ async function main() {
     const text = () => page.locator('main').innerText();
     await page.waitForSelector('.disk');
     assert.equal(await page.locator('.disk').count(), 2);
+    await page.locator('.storage-entry').click();
+    await page.waitForSelector('[data-rule-app=pip]');
+    assert.equal(await page.locator('.rule-item img').count(), 0);
+    assert.equal(await page.locator('[data-rule-app]').count(), 2);
+    await hit('rulesEdit');
+    await page.fill('[data-rule=cache]', 'D:\\My Cache');
+    await page.locator('[data-create=temp]').check();
+    await hit('rulesCheck');
+    assert.match(await text(), /My Cache/);
+    await page.locator('[data-rule-app=pip]').uncheck();
+    await hit('rulesFiles');
+    assert.equal(await page.locator('[data-rule-file]').isChecked(), false);
+    assert.equal(await page.locator('#modal img').count(), 0);
+    await page.locator('[data-rule-file]').check();
+    await hit('rulesPicked');
+    assert.equal(await page.evaluate(() => window.requests.filter((x) => x.op === 'apply').length), 0);
+    await hit('rulesApply');
+    await page.waitForSelector('#modal[open]');
+    const plan = await page.evaluate(() => window.requests.filter((r) => r.op === 'preview').at(-1));
+    assert.deepEqual(plan.keys, ['downloads']);
+    assert.equal(plan.rules.cache, 'D:\\My Cache');
+    assert(plan.folders.includes('temp'));
+    assert.deepEqual(plan.files, ['a'.repeat(64)]);
+    await hit('close');
+    await hit('rulesUndo');
+    await page.waitForSelector('#modal[open]');
+    assert.equal(await page.evaluate(() => window.requests.filter((x) => x.op === 'apply').length), 2);
+    await hit('close');
+    await go('home');
+    await page.evaluate(() => {
+      window.requests = [];
+    });
     await hit('goalOptions');
     await page.fill('[data-goal=minimum]', '0');
     await hit('goalOptions');
@@ -410,7 +518,7 @@ async function main() {
     assert.equal(await page.inputValue('[name="warn_free"]'), '15');
     for (const width of [740, 960, 1220]) {
       await page.setViewportSize({ width, height: 720 });
-      for (const k of ['home', 'tree', 'move', 'dup', 'trend', 'recover', 'clean', 'settings']) {
+      for (const k of ['home', 'rules', 'tree', 'move', 'dup', 'trend', 'recover', 'clean', 'settings']) {
         await go(k);
         assert.equal(
           await page.evaluate(
@@ -620,7 +728,7 @@ async function main() {
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log(
-      'PASS offline Edge: 8 views, 3 viewport widths, goals, everyday review, explanations, uncertainty, undo preview, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
+      'PASS offline Edge: storage rules, batch apply/undo, 9 views, 3 viewport widths, goals, everyday review, explanations, uncertainty, undo preview, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
     );
   } finally {
     await browser.close();

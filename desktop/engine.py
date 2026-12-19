@@ -15,6 +15,9 @@ import goals  # noqa: E402
 import migration  # noqa: E402
 import monitoring  # noqa: E402
 import operations  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import organize  # noqa: E402
 import planner  # noqa: E402
 import preferences  # noqa: E402
 import report  # noqa: E402
@@ -129,9 +132,17 @@ def handle(q, *, token=None, output=None):
             return options(updated)
     cfg = preferences.load()
     exclude = [*cfg["exclude"], cfg["quarantine_dir"], str(operations.home())]
+    if op == "rules":
+        return organize.survey(cfg, q.get("rules"))
+    if op == "rules-downloads":
+        return organize.downloads(cfg)
+    if op in ("rules-export", "rules-import"):
+        need(output is not None)
+        return organize.portable(cfg, op, output, q.get("rules"))
     if op == "overview":
         data = inventory(cfg, exclude, True, False)
         data["options"] = options(cfg)
+        data["storageStatus"] = organize.startup(cfg)
         data["appearance"] = appearance(
             operations.read(operations.home() / APPEARANCE, {"theme": "light", "language": "zh"})
         )
@@ -204,6 +215,8 @@ def handle(q, *, token=None, output=None):
     if op == "verify":
         return vault.verify(text(q, "batch"), cfg)
     if op == "preview":
+        if q.get("verb") in ("apply-rules", "undo-rules"):
+            return organize.execute(q, cfg, token)
         if q.get("verb") in ("goal-step", "unstage"):
             result=goals.operation(q["verb"], q, cfg, token, private=True)
         else:

@@ -1,0 +1,381 @@
+"""Storage rules exercised on two disposable NTFS trees and an isolated user registry key."""
+
+import contextlib
+import ctypes
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import uuid
+import winreg
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = Path(os.getenv("WSC_APP", ROOT))
+sys.path.insert(0, str(APP / "desktop"))
+import engine  # noqa: E402
+import locations as loc  # noqa: E402
+import organize as rules  # noqa: E402
+
+
+class StorageRules(unittest.TestCase):
+    def fixture(self, context):
+        value = context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+        return value
+
+    def setUp(self):
+        self.logs = self.fixture(contextlib.redirect_stderr(io.StringIO()))
+        self.home = Path(self.fixture(tempfile.TemporaryDirectory()))
+        self.target = Path(
+            self.fixture(tempfile.TemporaryDirectory(dir=os.environ["WSC_TEST_TARGET"]))
+        )
+        self.assertNotEqual(self.home.drive, self.target.drive)
+        self.local = self.home / "AppData/Local"
+        self.roaming = self.home / "AppData/Roaming"
+        self.download = self.home / "Downloads"
+        self.current = self.download
+        for folder in (self.download, self.local, self.roaming):
+            folder.mkdir(parents=True)
+        self.fixture(patch.object(Path, "home", return_value=self.home))
+        self.fixture(
+            patch.dict(os.environ, LOCALAPPDATA=str(self.local), APPDATA=str(self.roaming))
+        )
+        for _, env, *_ in loc.TOOLS.values():
+            os.environ.pop(env, None)
+        os.environ.pop("HF_HOME", None)
+        self.key = "Software\\SpaceTests-" + uuid.uuid4().hex
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, self.key):
+            pass
+        self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, self.key)
+        self.fixture(patch.object(loc, "ENV_KEY", self.key))
+        real_registry = loc.reg_value
+        self.fixture(
+            patch.object(
+                loc,
+                "reg_value",
+                side_effect=lambda hive, sub, name: (
+                    real_registry(hive, sub, name) if sub == self.key else None
+                ),
+            )
+        )
+        self.fixture(patch.object(loc, "broadcast", return_value=True))
+        self.fixture(patch.object(loc.staging, "downloads", side_effect=lambda: self.current))
+        self.fixture(
+            patch.object(loc, "set_downloads", side_effect=lambda p: setattr(self, "current", p))
+        )
+        self.busy = self.fixture(patch.object(loc.cleanup, "running", return_value=False))
+        self.rules = {k: str(self.target / v) for k, v in rules.ROOTS.items()}
+        self.q = dict(
+            op="preview", verb="apply-rules", keys=[], folders=["projects"], rules=self.rules
+        )
+        self.pip = self.local / "pip/Cache"
+        self.profile = self.local / "Google/Chrome/User Data/Default/Preferences"
+        self.xml = self.roaming / "JetBrains/PyCharm2026.1/options/recentProjects.xml"
+
+    def make(self, path, data="example"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(data, encoding="utf8")
+        return path
+
+    def run_change(self, *keys):
+        args = dict(self.q, keys=list(keys))
+        preview = engine.handle(args)
+        self.assertNotIn("before", str(preview))
+        return engine.handle(args, token=preview["token"])
+
+    def undo(self):
+        args = dict(op="preview", verb="undo-rules", batch=rules.history()["stack"][-1]["batch"])
+        preview = engine.handle(args)
+        return engine.handle(args, token=preview["token"])
+
+    def survey(self):
+        return {i["key"]: i for i in engine.handle(dict(op="rules", rules=self.rules))["rows"]}
+
+    def test_real_copy_registry_profiles_projects_and_undo(self):
+        file = self.make(self.pip / "nested/map", "应用缓存")
+        self.make(Path(str(file) + ":extra"), "meta")
+        self.make(self.home / ".ollama/models/test.model", "model")
+        self.make(
+            self.profile,
+            json.dumps({"download": {"prompt_for_download": True}, "untouched": {"test": 1}}),
+        )
+        self.make(
+            self.xml,
+            '<application><option name="defaultProjectDirectory" value="$USER_HOME$/code" /></application>',
+        )
+        rows = self.survey()
+        ide = next(k for k in rows if k.startswith("ide-"))
+        self.assertFalse(rules.history_file().exists())
+        self.assertTrue(all(r["status"] == "ready" for r in rows.values()))
+        result = self.run_change("downloads", "chrome-Default", "pip", "ollama", ide)
+        self.assertEqual(result["count"], 5)
+        self.assertEqual(
+            {json.loads(line)["stage"] for line in self.logs.getvalue().splitlines()},
+            {"checking", "copying", "switching"},
+        )
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(self.current, self.target / "Downloads")
+        self.assertEqual(
+            loc.reg_value(winreg.HKEY_CURRENT_USER, self.key, "PIP_CACHE_DIR")[0],
+            str(self.target / "Cache/pip"),
+        )
+        self.assertTrue((self.target / "Projects").is_dir())
+        self.assertEqual(
+            (self.target / "AI/Models/Ollama/test.model").read_text(encoding="utf8"), "model"
+        )
+        self.assertEqual((self.target / "Cache/pip/nested/map").read_bytes(), file.read_bytes())
+        self.assertEqual(
+            (self.target / "Cache/pip/nested/map:extra").read_text(encoding="utf8"), "meta"
+        )
+        self.assertIn("Projects", self.xml.read_text(encoding="utf8"))
+        self.assertTrue(all(r["status"] == "matched" for r in self.survey().values()))
+        profile = json.loads(self.profile.read_text(encoding="utf8"))
+        profile["after"] = 42
+        self.make(self.profile, json.dumps(profile))
+        self.make(self.target / "Downloads/new.txt", "new")
+        self.assertEqual(self.undo()["status"], "restored")
+        self.assertEqual(self.current, self.download)
+        self.assertIsNone(loc.reg_value(winreg.HKEY_CURRENT_USER, self.key, "PIP_CACHE_DIR"))
+        self.assertEqual(
+            json.loads(self.profile.read_text(encoding="utf8")),
+            dict(after=42, download={"prompt_for_download": True}, untouched={"test": 1}),
+        )
+        self.assertEqual((self.target / "Downloads/new.txt").read_text(encoding="utf8"), "new")
+        self.assertIn("$USER_HOME$", self.xml.read_text(encoding="utf8"))
+        self.assertFalse(rules.history()["stack"])
+
+    def test_personal_downloads_require_selection(self):
+        self.make(self.download / "one.zip", "x" * (2**20 + 1))
+        self.make(self.download / "two.exe", "a" * (2**20))
+        self.make(self.download / "work.docx", "b" * (2**20))
+        found = engine.handle(dict(op="rules-downloads"))
+        self.assertEqual(len(found["rows"]), 2)
+        self.q["files"] = [found["rows"][0]["id"]]
+        self.run_change("downloads")
+        self.assertEqual(
+            (self.current / "one.zip").read_bytes(), (self.download / "one.zip").read_bytes()
+        )
+        self.assertFalse((self.current / "two.exe").exists())
+        self.assertFalse((self.current / "work.docx").exists())
+        self.undo()
+        with self.assertRaises(ValueError):
+            self.run_change("downloads")
+
+    def test_no_personal_file_moved_by_default(self):
+        self.make(self.download / "one.zip", "user")
+        self.run_change("downloads")
+        self.assertFalse((self.current / "one.zip").exists())
+        self.assertTrue((self.download / "one.zip").exists())
+
+    def test_source_changed_after_preview(self):
+        f = self.make(self.pip / "item")
+        q = dict(self.q, keys=["pip"])
+        token = engine.handle(q)["token"]
+        self.assertFalse((self.target / "Projects").exists())
+        self.make(f, "changed")
+        with self.assertRaisesRegex(ValueError, "Preview changed"):
+            engine.handle(q, token=token)
+        self.assertEqual(list(self.target.iterdir()), [])
+        self.assertIsNone(loc.reg_value(winreg.HKEY_CURRENT_USER, self.key, "PIP_CACHE_DIR"))
+
+    def test_restore_on_late_failure(self):
+        self.make(self.pip / "file")
+        self.make(self.profile, "{}")
+        with patch.object(loc, "replace_config", side_effect=OSError()):
+            with self.assertRaisesRegex(ValueError, "Original settings restored"):
+                self.run_change("downloads", "pip", "chrome-Default")
+        self.assertEqual(self.current, self.download)
+        self.assertIsNone(loc.reg_value(winreg.HKEY_CURRENT_USER, self.key, "PIP_CACHE_DIR"))
+        self.assertEqual((self.target / "Cache/pip/file").read_text(encoding="utf8"), "example")
+        self.assertFalse(rules.history()["stack"])
+
+    def test_interruption_and_undo(self):
+        self.make(self.pip / "file")
+        with patch.object(loc, "persist_env", side_effect=KeyboardInterrupt()):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_change("downloads", "pip")
+        self.assertEqual(rules.history()["stack"][-1]["status"], "switching")
+        self.assertTrue(rules.startup(engine.preferences.defaults())["interrupted"])
+        with self.assertRaisesRegex(ValueError, "Recover previous"):
+            self.run_change()
+        self.undo()
+        self.assertEqual(self.current, self.download)
+
+    def test_prevent_blind_rollback(self):
+        self.make(self.pip / "cache")
+        self.run_change("pip")
+        loc.persist_env("PIP_CACHE_DIR", [str(self.target / "changed"), winreg.REG_SZ])
+        self.assertTrue(self.survey()["pip"]["drift"])
+        self.assertEqual(rules.startup(engine.preferences.defaults())["changed"], 1)
+        with self.assertRaisesRegex(ValueError, "externally"):
+            self.undo()
+        self.assertEqual(
+            loc.reg_value(winreg.HKEY_CURRENT_USER, self.key, "PIP_CACHE_DIR")[0],
+            str(self.target / "changed"),
+        )
+
+    def test_busy_conflict_policy_link_and_unknown(self):
+        self.make(self.profile, "{}")
+        self.make(self.pip / "test")
+        self.busy.return_value = True
+        self.assertEqual(self.survey()["chrome-Default"]["status"], "busy")
+        self.busy.return_value = False
+        self.make(self.target / "Cache/pip/already")
+        self.assertEqual(self.survey()["pip"]["status"], "conflict")
+        with patch.object(loc, "reg_value", return_value=["managed", 1]):
+            self.assertEqual(self.survey()["chrome-Default"]["status"], "managed")
+        with self.assertRaises(ValueError):
+            self.run_change("arbitrary_setting")
+        with self.assertRaises(ValueError):
+            self.run_change("downloads", "downloads")
+        self.make(self.profile, '{"download":{},"download":{}}')
+        self.assertEqual(self.survey()["chrome-Default"]["status"], "review")
+        link = self.target / "redirect"
+        loc.mg._winapi.CreateJunction(str(self.download), str(link))
+        try:
+            with self.assertRaises(ValueError):
+                engine.handle(dict(self.q, rules=dict(self.rules, projects=str(link / "target"))))
+        finally:
+            loc.mg.check_link(link, self.download)
+            link.rmdir()
+
+    def test_reserved_space_and_copy_error(self):
+        self.make(self.pip / "data")
+        with patch.object(rules.shutil, "disk_usage", return_value=shutil_usage(1)):
+            with self.assertRaisesRegex(ValueError, "Insufficient"):
+                self.run_change("pip")
+        with patch.object(rules.mg, "copy_tree", side_effect=OSError()):
+            with self.assertRaisesRegex(ValueError, "Original settings restored"):
+                self.run_change("pip")
+        self.assertTrue((self.pip / "data").is_file())
+        self.assertIsNone(loc.reg_value(winreg.HKEY_CURRENT_USER, self.key, "PIP_CACHE_DIR"))
+
+    def test_protected_roots_and_portability(self):
+        with self.assertRaises(ValueError):
+            engine.handle(dict(self.q, rules=dict(self.rules, cache=self.rules["projects"])))
+        with self.assertRaises(ValueError):
+            engine.handle(dict(self.q, rules=dict(self.rules, cache=str(self.download))))
+        with self.assertRaises(ValueError):
+            engine.handle(dict(self.q, rules=dict(self.rules, cache=r"\\server\share\cache")))
+        path = self.target / "export.json"
+        engine.handle(dict(op="rules-export", rules=self.rules), output=path)
+        with self.assertRaises(FileExistsError):
+            engine.handle(dict(op="rules-export", rules=self.rules), output=path)
+        self.assertEqual(engine.handle(dict(op="rules-import"), output=path)["rules"], self.rules)
+        self.assertFalse(rules.history_file().exists())
+        self.run_change()
+        self.assertEqual(engine.handle(dict(op="rules"))["rules"], self.rules)
+        self.undo()
+        self.assertTrue((self.target / "Projects").is_dir())
+
+    def test_copy_invalidated_or_in_use(self):
+        f = self.make(self.pip / "data")
+        with patch.object(loc.staging, "unlocked", return_value=False):
+            with self.assertRaises(ValueError):
+                self.run_change("pip")
+        os.link(f, self.pip / "duplicate")
+        with self.assertRaises(ValueError):
+            self.run_change("pip")
+
+    def test_real_browser_field_and_backup_without_secrets(self):
+        edge = self.local / "Microsoft/Edge/User Data/Profile 1/Preferences"
+        self.make(
+            edge,
+            json.dumps(
+                {
+                    "privateData": "privateFixture",
+                    "download": {"default_directory": str(self.home / "Custom")},
+                }
+            ),
+        )
+        self.run_change("edge-Profile 1")
+        self.assertNotIn("privateFixture", rules.history_file().read_text(encoding="utf8"))
+        self.assertEqual(
+            json.loads(edge.read_text(encoding="utf8"))["download"]["default_directory"],
+            self.rules["downloads"],
+        )
+        self.undo()
+        self.assertEqual(
+            json.loads(edge.read_text(encoding="utf8"))["download"]["default_directory"],
+            str(self.home / "Custom"),
+        )
+
+    def test_gradle_custom_settings_are_skipped(self):
+        self.make(self.home / ".gradle/caches/data")
+        self.assertEqual(self.survey()["gradle"]["status"], "ready")
+        self.make(self.home / ".gradle/gradle.properties", "dummy")
+        self.assertEqual(self.survey()["gradle"]["status"], "mixed")
+        with self.assertRaises(ValueError):
+            self.run_change("gradle")
+
+    def test_all_remaining_cache_and_model_roots(self):
+        keys = ["hf", "go", "nuget", "npm", "uv", "gradle"]
+        for key in keys:
+            base = loc.TOOLS[key][2]
+            src = self.home / base[2:] if base.startswith("~/") else self.local / base
+            self.make(src / "caches/sample")
+        self.run_change(*keys)
+        self.assertEqual(rules.startup(engine.preferences.defaults())["changed"], 0)
+        for key in keys:
+            destination = Path(self.survey()[key]["source"])
+            self.assertEqual((destination / "caches/sample").read_bytes(), b"example")
+        self.undo()
+        for key in keys:
+            self.assertIsNone(loc.reg_value(winreg.HKEY_CURRENT_USER, self.key, loc.TOOLS[key][1]))
+
+    def test_do_not_undo_onto_corrupted_original(self):
+        path = self.make(self.pip / "data")
+        self.run_change("pip")
+        self.make(path, "changed")
+        with self.assertRaisesRegex(ValueError, "Original data changed"):
+            self.undo()
+        self.assertEqual(self.survey()["pip"]["status"], "matched")
+
+    def test_reject_changed_profile_after_preview(self):
+        self.make(self.profile, "{}")
+        q = dict(self.q, keys=["chrome-Default"])
+        token = engine.handle(q)["token"]
+        self.make(self.profile, '{"other":1}')
+        with self.assertRaisesRegex(ValueError, "Preview changed"):
+            engine.handle(q, token=token)
+        self.assertEqual(json.loads(self.profile.read_bytes()), dict(other=1))
+
+    def test_expired_preview(self):
+        with self.assertRaisesRegex(ValueError, "expired"):
+            engine.handle(self.q, token="1.invalid")
+
+    def test_native_known_folder_binding_with_intercepted_call(self):
+        calls = []
+
+        def capture(uid, flags, handle, value):
+            calls.append((ctypes.string_at(uid, 16), flags, handle, value))
+            return 0
+
+        with patch.object(ctypes.windll.shell32, "SHSetKnownFolderPath", side_effect=capture):
+            original_setter(self.download)
+        self.assertEqual(
+            calls,
+            [
+                (
+                    uuid.UUID("374de290-123f-4565-9164-39c4925e467b").bytes_le,
+                    0,
+                    None,
+                    str(self.download),
+                )
+            ],
+        )
+
+
+def shutil_usage(free):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(free=free, total=10**12)
+
+
+original_setter = loc.set_downloads
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

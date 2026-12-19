@@ -10,7 +10,7 @@ using System.Security.Principal;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Setup")]
-[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.6.0.0")]
 
 sealed class Setup : Form {
     const string Product = "WindowsSpaceCleanup";
@@ -123,7 +123,7 @@ sealed class Setup : Form {
         BackColor=Color.White;
         var header = new Label { Text="安装空间助手", Font=new Font(Font.FontFamily,18,FontStyle.Bold) };
         header.SetBounds(28,24,510,44);
-        detail.Text="Windows Space Cleanup   /   桌面预览版 5   ·   x64";
+        detail.Text="Windows Space Cleanup   /   桌面预览版 6   ·   x64";
         detail.SetBounds(30,70,520,28);
         detail.ForeColor=Color.FromArgb(80,100,128);
         var label = new Label {Text="程序目录（请选择尚未创建的文件夹）"};

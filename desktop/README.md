@@ -1,4 +1,4 @@
-# 空间助手桌面预览版 5
+# 空间助手桌面预览版 6
 
 适用于安装了 Edge WebView2 运行时和 .NET Framework 4.8 的 x64 Windows 桌面。桌面组件内置独立的 CPython 3.14 运行时。当前为本地测试版，未进行代码签名，Windows 10 兼容性待实机验证。
 
@@ -8,6 +8,32 @@
 - 免安装版需要完整解压到当前用户独享、可以写入的本地目录。双击 SpaceCleanup.exe。请勿直接从压缩包中运行，或单独移动 EXE。程序目录内的 WebViewData 是界面运行数据。
 - 左下角的收起按钮隐藏到托盘。双击托盘图标重新打开。关闭窗口会退出，正在执行的数据操作需先完成。
 - 当前账户的桌面版和命令行共用 %LOCALAPPDATA%\WindowsSpaceCleanup 下的配置、趋势、操作日志及同一个每日监控任务。主题和语言单独保存在 desktop-v1.json。每日监控默认关闭，启用后会生成报告和历史记录，不能自动清理。切换安装位置前先移除旧任务。
+
+## 一键优化存储
+
+在首页选 **一键优化存储**。程序优先推荐 D 盘，没有 D 盘时按剩余容量推荐其他本地 NTFS 数据盘。只有系统盘时不会改设置。检查和编辑期间不会写入配置。
+
+1. 点 **自定义** 调整项目、工作区、下载、工具缓存、模型等十个目录，支持按类别使用不同盘。勾选需要预建的文件夹。默认建立或沿用 `D:\Projects` 和 `D:\Codex\Workspace`。点 **按此规范检查** 重新核对。导出和导入的 JSON 只含目录，不含执行指令。导入只载入预览。
+2. 逐项核对软件、原位置与目标位置，取消不需要的项目。退出显示占用的软件后点 **重新检查**。已转向其他盘的目录默认保持原位。个人下载不默认选中。用 **选已有下载** 可选择符合条件的安装包、压缩包和视频，最低 1 MiB，最多展示 500 项。
+3. 点 **一键应用**。系统会核对每个选中项、校验文件、汇总同一目标盘的空间预算，然后显示一次原生确认。确认后会先保存原设置，按需创建目录，复制并验证数据，切换设置并回读。只保存目录规范也可以。全程保留原件，不计入 C 盘即时释放量。
+4. 重新启动软件并试存一个文件。环境变量可能需要重新登录后生效。程序启动时会检查已管理设置是否变化，发现异常会提示复核。需要恢复时，进入 **存储规范** 点 **撤销上批设置**。按最近批次逆序恢复，保留所有新目录和文件。新写入的数据不会自动搬回，撤销后仍在目标目录中。
+
+| 可识别项目 | 本版实际处理范围 |
+|---|---|
+| Windows 下载 | 通过当前用户的已知文件夹接口更改以后保存的位置。只有主动勾选的旧文件才复制到新位置 |
+| Chrome、Edge | 仅处理可核实的默认及编号配置，退出浏览器后更新下载位置。遇到受管理策略、占用或未知格式则跳过 |
+| pip、uv、npm、Go、NuGet | 通过对应的用户环境变量调整位置。已有的标准缓存或包目录按工具独立复制 |
+| Gradle | 只在用户目录包含已识别的缓存等目录时调整 GRADLE_USER_HOME。发现自定义配置或脚本时跳过 |
+| Ollama、Hugging Face Hub | 分别处理 OLLAMA_MODELS 和 HF_HUB_CACHE。保留账户和令牌位置。模型库有链接或硬链接时停止迁移 |
+| JetBrains 系列 | 只修改已存在且格式可识别的 defaultProjectDirectory。已有工程保持原位 |
+
+软件数据、创作工程、虚拟环境、临时文件、备份等预设可用于建目录。不会据此修改聊天数据库、剪辑软件、系统 TEMP、Docker 或 WSL。目录名称本身不能改变其他软件行为。
+
+### 失败与恢复
+
+恢复所需的原设置值和目录标识保存在 `%LOCALAPPDATA%\WindowsSpaceCleanup\storage-rules-v1.json`，请留在本机。核验包括原设置、文件摘要、备用数据流、目录身份和可用容量。切换失败会尝试恢复已经变更的设置。异常退出可再次进入存储规范，撤销上次未完成的设置。原件已损坏、设置已另行修改或相关软件仍在运行时可能需要人工核实。失败后保留已复制数据，不覆盖已有目标目录中的文件。
+
+配置回读只能证明设置已写入。软件自己的启动参数、不同账号、同步或管理策略仍可能影响实际位置。此预览不保证所有版本都接受修改。先在非关键数据上试用。
 
 ## 直接清理，不用填写目标
 
@@ -44,7 +70,7 @@
 在仓库根目录运行，使用标准 CPython 3.10+。构建需要 64 位 Windows 与 .NET Framework 的 C# 编译器。构建脚本校验依赖包的 SHA-256，指定已缓存的依赖目录后可离线构建。选择新的输出目录。
 
 ~~~powershell
-python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview4.1
+python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview6
 ~~~
 
 第三方声明见 runtime/LICENSE.txt、WebView2-LICENSE.txt 和 WebView2-NOTICE.txt。项目本身沿用 NOTICE.md。
@@ -54,8 +80,8 @@ python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-p
 使用普通账户，在 Windows 桌面运行。下面的示例假设临时目录位于 C 盘，D:\Tests 是另一 NTFS 卷上的现有目录。测试会在该目录保留一份独立解包的预览版及窗口截图，不会创建桌面快捷方式或安装计划任务。截图包含本机实时容量，请仅保存在本地。界面回归需要 Node.js、Edge 和 playwright-core，按仓库 CI 的方式设置 NODE_PATH。
 
 ~~~powershell
-python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview4.1 --scratch D:\Tests
-node desktop/tests/ui.cjs D:\Builds\wsc-preview4.1\app.html
+python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview6 --scratch D:\Tests
+node desktop/tests/ui.cjs D:\Builds\wsc-preview6\app.html
 ~~~
 
 第一条复核摘要、安装向导解包与重复安装保护、免安装版和解包结果一致性、启动、自带运行时及两个卷上的临时文件操作。第二条使用模拟的宿主消息，验证界面交互和网络请求。手动验收还需核对托盘交互、系统文件选择框、真实定时触发和通知。发布前按 docs/acceptance.md 另行完成各系统验证。
