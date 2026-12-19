@@ -381,8 +381,10 @@ function ruleView() {
                 : t('未创建文件夹，未迁移文件', 'No folders created or files moved')
               : num(last.count) + t(' 项', ' settings')) +
             '</p></div>',
-          btn('rulesUndo', t('撤销上次操作', 'Undo last change'), 'recover', 'small'),
-        ),
+          p.originals?.some((i) => i.batch === last.batch && i.state !== 'retained')
+            ? esc(t('请先恢复原件，再撤销设置', 'Restore originals before undoing settings'))
+            : btn('rulesUndo', t('撤销上次操作', 'Undo last change'), 'recover', 'small'),
+        ) + originalActions(p),
       )
     : '';
   const wrap = (html) => '<div class="storage-home" data-storage-home>' + html + '</div>';
@@ -522,8 +524,8 @@ function ruleView() {
         ? note(
             num(p.events.review) +
               t(
-                ' 项位置已变化，保留现状，请在软件内核对。',
-                ' changed locations need review. Nothing will be moved.',
+                ' 项位置暂时无法核实，已保留现状。',
+                ' locations could not be verified. Nothing will be moved.',
               ),
             true,
           )

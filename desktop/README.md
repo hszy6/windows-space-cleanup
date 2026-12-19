@@ -1,13 +1,20 @@
-# 空间助手桌面预览版 9.1
+# 空间助手桌面预览版 10
 
 适用于安装了 Edge WebView2 运行时和 .NET Framework 4.8 的 x64 Windows 桌面。桌面组件内置独立的 CPython 3.14 运行时。当前为本地测试版，未进行代码签名，Windows 10 兼容性待实机验证。
 
 ## 启动
 
-- 安装向导会校验内置包并部署到新文件夹。默认优先使用 D 盘，可自行选择现有的上级目录。只在勾选时创建桌面快捷方式。
+- 安装向导会校验内置包并部署到新文件夹。默认优先使用 D 盘，可自行选择现有的上级目录。默认勾选“创建或更新桌面的空间助手”。仅在核实目标程序和版本后才会切换同名入口，旧程序和带版本号的旧快捷方式保留。被替换的快捷方式保存在新程序目录的 previous-shortcut.lnk。自定义启动参数、指向其他程序的同名快捷方式、更新版本的入口和重定向桌面均保留。安装程序不会自动联网下载，也不会更新独立安装的 Skill。
 - 免安装版需要完整解压到当前用户独享、可以写入的本地目录。双击 SpaceCleanup.exe。请勿直接从压缩包中运行，或单独移动 EXE。程序目录内的 WebViewData 是界面运行数据。
 - 右上角的托盘按钮隐藏到托盘。双击托盘图标重新打开。关闭窗口会退出，正在执行的数据操作需先完成。
 - 当前账户的桌面版和命令行共用 %LOCALAPPDATA%\WindowsSpaceCleanup 下的配置、趋势、操作日志及同一个每日监控任务。主题和语言单独保存在 desktop-v1.json。每日监控默认关闭，启用后会生成报告和历史记录，不能自动清理。切换安装位置前先移除旧任务。
+
+## 释放原件与恢复
+
+1. 点“一键优化”确认迁移后，先重新打开相应软件并试存，确认新位置可用。此时仍保留原件。
+2. 在“上次优化”里点“核对并释放原件”。每次只核对最近批次中的一个已迁移目录。确认框列出原目录、当前目录、备份目录、待处理文件数、逻辑字节数和备份占用要求。确认后才会写入。只保存规范、仅改设置、仅复制勾选的下载文件、虚拟磁盘和缺少文件身份记录的旧批次均不开放此功能。
+3. 复制迁移会在规范中的备份目录下新建 SpaceCleanup-Originals 专属副本。联接迁移复用已核实的独立备份，释放的是 .wsc-original 下符合条件的文件。备份需要占用空间，不会自动清除。保留原文件夹、只读、隐藏、系统和空文件。源盘可用空间变化包含其他程序同时写入的影响。
+4. 若要恢复，点“恢复原件”，只补回缺失的文件，保留当前保存位置。需要恢复旧设置时，再点“撤销上次操作”。原路径冲突、空间不足、文件变化、备份异常或程序占用会阻止操作。释放中断时重新检查，再从备份恢复。备份建立中断且尚无恢复记录时，原件仍在，保留所有副本供核对。请勿手动编辑记录或移动备份。
 
 ## 看懂保存位置
 
@@ -38,7 +45,7 @@
 
 **设置 → 每日检查保存位置** 可以单独开启、暂停、恢复或关闭检查。开启前先保存一份规范。任务只在当前用户登录时由 Windows 运行，只读核对位置，不移动文件，不清理，不更新比较依据。相同变化只请求一次本地通知，能否显示取决于系统通知设置。此任务与原来的容量监控相互独立。
 
-当前账户在 %LOCALAPPDATA%\WindowsSpaceCleanup\storage-rules-v1.json 中保存偏好、已识别位置的标识摘要和可撤销批次。每日检查仅在 storage-check-v1.json 保留最近一次时间、数量、状态与去重摘要。撤销最近一批时也恢复前一版偏好和比较依据。请勿公开这些记录。旧版程序无法识别新偏好，请用预览版 9.1 或配套 Skill 继续管理。
+当前账户在 %LOCALAPPDATA%\WindowsSpaceCleanup\storage-rules-v1.json 中保存偏好、已识别位置的标识摘要和可撤销批次。每日检查仅在 storage-check-v1.json 保留最近一次时间、数量、状态与去重摘要。撤销最近一批时也恢复前一版偏好和比较依据。请勿公开这些记录。旧版程序无法识别新偏好，请用预览版 10 或配套 Skill 继续管理。
 
 ## 一键优化存储
 
@@ -135,7 +142,7 @@
 在仓库根目录运行，使用标准 CPython 3.10+。构建需要 64 位 Windows 与 .NET Framework 的 C# 编译器。构建脚本校验依赖包的 SHA-256，指定已缓存的依赖目录后可离线构建。选择新的输出目录。
 
 ~~~powershell
-python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview9.1
+python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-preview10
 ~~~
 
 第三方声明见 runtime/LICENSE.txt、WebView2-LICENSE.txt 和 WebView2-NOTICE.txt。项目本身沿用 NOTICE.md。
@@ -145,8 +152,8 @@ python -I -B desktop/build.py --cache D:\BuildCache\wsc --output D:\Builds\wsc-p
 使用普通账户，在 Windows 桌面运行。下面的示例假设临时目录位于 C 盘，D:\Tests 是另一 NTFS 卷上的现有目录。测试会在该目录保留一份独立解包的预览版及窗口截图，不会创建桌面快捷方式或安装计划任务。截图包含本机实时容量，请仅保存在本地。界面回归需要 Node.js、Edge 和 playwright-core，按仓库 CI 的方式设置 NODE_PATH。
 
 ~~~powershell
-python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview9.1 --scratch D:\Tests
-node desktop/tests/ui.cjs D:\Builds\wsc-preview9.1\app.html
+python -I -B desktop/tests/verify.py --build D:\Builds\wsc-preview10 --scratch D:\Tests
+node desktop/tests/ui.cjs D:\Builds\wsc-preview10\app.html
 ~~~
 
 专项测试通过 Windows 创建未挂载的临时 VHDX，使用测试数据模拟 WSL 登记及移动命令和 Docker 设置。真实客户端迁移仍需单独验收。

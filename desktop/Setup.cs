@@ -10,10 +10,10 @@ using System.Security.Principal;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Setup")]
-[assembly: AssemblyVersion("0.9.1.0")]
+[assembly: AssemblyVersion("ASSEMBLY_VERSION")]
 
 sealed class Setup : Form {
-    const string Product = "WindowsSpaceCleanup-Preview9.1";
+    const string Product = "WindowsSpaceCleanup-PreviewPREVIEW_NUMBER";
     const string Digest = "ARCHIVE_DIGEST";
     const string Exe = "SpaceCleanup.exe";
     readonly TextBox dest = new TextBox();
@@ -32,6 +32,7 @@ sealed class Setup : Form {
                 string parent = Path.GetTempPath();
                 string dest = Path.Combine(parent, Product + "-" + Guid.NewGuid().ToString("N"));
                 Extract(dest);
+                TestLinks(parent,dest);
                 if (!File.Exists(Path.Combine(dest, Exe))) return 2;
                 using (var wizard = new Setup()) {
                     wizard.ShowInTaskbar = false;
@@ -45,7 +46,7 @@ sealed class Setup : Form {
                 }
                 try { Extract(dest); } catch(IOException) { return 0; }
                 return 3;
-            } catch { return 1; }
+            } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -96,18 +97,86 @@ sealed class Setup : Form {
         }
     }
 
-    static void MakeShortcut(string path) {
-        var folder = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    static Version Edition(string exe) {
+        if (!Path.IsPathRooted(exe) || exe.StartsWith("\\") ||
+            !String.Equals(Path.GetFileName(exe),Exe,StringComparison.OrdinalIgnoreCase) ||
+            new DriveInfo(Path.GetPathRoot(exe)).DriveType!=DriveType.Fixed)
+            throw new IOException("已有快捷方式指向其他程序，已保留。");
+        CheckFolder(new FileInfo(exe).Directory);
+        var version=Path.Combine(Path.GetDirectoryName(exe),"VERSION");
+        if (!File.Exists(exe) || !File.Exists(version) ||
+            (File.GetAttributes(exe)&FileAttributes.ReparsePoint)!=0 ||
+            (File.GetAttributes(version)&FileAttributes.ReparsePoint)!=0 ||
+            new FileInfo(version).Length>64)
+            throw new IOException("无法核实现有版本，保留原快捷方式。");
+        var info=FileVersionInfo.GetVersionInfo(exe);
+        var value=new Version(info.FileVersion);
+        if (info.FileDescription!="Windows Space Cleanup Desktop" ||
+            !File.ReadAllText(version).Trim().StartsWith(value.ToString(3)+"-preview.",StringComparison.Ordinal))
+            throw new IOException("已有快捷方式不属于空间助手，已保留。");
+        return value;
+    }
+
+    static string CheckLink(dynamic shell, string name, Version next) {
+        if((File.GetAttributes(name)&FileAttributes.ReparsePoint)!=0)
+            throw new IOException("桌面链接异常，已保留。");
+        dynamic previous=shell.CreateShortcut(name);
+        string target=previous.TargetPath;
+        if(!String.IsNullOrEmpty((string)previous.Arguments) || Edition(target)>next)
+            throw new IOException("已有快捷方式包含自定义参数或指向更新版本，已保留。");
+        return target;
+    }
+
+    static void MakeShortcut(string path,string folder) {
         if (String.IsNullOrEmpty(folder)) throw new IOException("未找到桌面目录。");
-        string name = Path.Combine(folder, "空间助手 Preview 9.1.lnk");
-        if (File.Exists(name)) throw new IOException("现有快捷方式已保留。");
-        string fresh = Path.Combine(folder, ".wsc-" + Guid.NewGuid().ToString("N") + ".lnk");
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-        dynamic link = shell.CreateShortcut(fresh);
-        link.TargetPath = Path.Combine(path,Exe);
-        link.WorkingDirectory = path;
+        CheckFolder(new DirectoryInfo(folder));
+        string exe=Path.Combine(path,Exe);
+        Version next=Edition(exe);
+        string name=Path.Combine(folder,"空间助手.lnk");
+        string fresh=Path.Combine(folder,".wsc-"+Guid.NewGuid().ToString("N")+".lnk");
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        string prior=File.Exists(name)?CheckLink(shell,name,next):null;
+        if(String.Equals(prior,exe,StringComparison.OrdinalIgnoreCase)) return;
+        dynamic link=shell.CreateShortcut(fresh);
+        link.TargetPath=exe;
+        link.WorkingDirectory=path;
+        link.Description="Windows Space Cleanup · Desktop Preview PREVIEW_NUMBER";
         link.Save();
-        File.Move(fresh,name);
+        if (!String.Equals(CheckLink(shell,fresh,next),exe,StringComparison.OrdinalIgnoreCase))
+            throw new IOException("新快捷方式校验失败。");
+        if(prior==null) File.Move(fresh,name);
+        else {
+            if(!String.Equals(prior,CheckLink(shell,name,next),StringComparison.OrdinalIgnoreCase))
+                throw new IOException("快捷方式已变化，保留当前设置。");
+            string backup=Path.Combine(path,"previous-shortcut.lnk");
+            File.Copy(name,backup,false);
+            File.Replace(fresh,name,null);
+        }
+    }
+
+    static void TestLinks(string parent,string current) {
+        string scratch=Path.Combine(parent,"links-"+Guid.NewGuid().ToString("N"));
+        string other=Path.Combine(scratch,"other");
+        Directory.CreateDirectory(other);
+        File.Copy(Path.Combine(current,Exe),Path.Combine(other,Exe));
+        File.Copy(Path.Combine(current,"VERSION"),Path.Combine(other,"VERSION"));
+        MakeShortcut(current,scratch);
+        MakeShortcut(other,scratch);
+        string name=Path.Combine(scratch,"空间助手.lnk");
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        if(!String.Equals((string)shell.CreateShortcut(name).TargetPath,Path.Combine(other,Exe),
+                          StringComparison.OrdinalIgnoreCase)) throw new IOException();
+        dynamic link=shell.CreateShortcut(name);
+        link.Arguments="--custom";
+        link.Save();
+        bool refused=false;
+        try { MakeShortcut(current,scratch); } catch(IOException) { refused=true; }
+        if(!refused || (string)shell.CreateShortcut(name).Arguments!="--custom") throw new IOException();
+        link.Arguments="";
+        link.TargetPath=Path.Combine(scratch,"unrelated.exe");
+        link.Save();
+        try { MakeShortcut(current,scratch); } catch(IOException) { return; }
+        throw new IOException("Unexpected replacement");
     }
 
     Setup() {
@@ -123,7 +192,7 @@ sealed class Setup : Form {
         BackColor=Color.White;
         var header = new Label { Text="安装空间助手", Font=new Font(Font.FontFamily,18,FontStyle.Bold) };
         header.SetBounds(28,24,510,44);
-        detail.Text="Windows Space Cleanup   /   桌面预览版 9.1   ·   x64";
+        detail.Text="Windows Space Cleanup   /   桌面预览版 PREVIEW_NUMBER   ·   x64";
         detail.SetBounds(30,70,520,28);
         detail.ForeColor=Color.FromArgb(80,100,128);
         var label = new Label {Text="程序目录（请选择尚未创建的文件夹）"};
@@ -137,7 +206,8 @@ sealed class Setup : Form {
             using(var dialog=new FolderBrowserDialog { Description="选择上级目录" })
                 if(dialog.ShowDialog(this)==DialogResult.OK) dest.Text=Path.Combine(dialog.SelectedPath,Product);
         };
-        shortcut.Text="在桌面创建快捷方式";
+        shortcut.Checked=true;
+        shortcut.Text="创建或更新桌面的「空间助手」，保留旧版程序";
         shortcut.SetBounds(32,188,500,30);
         var hint=new Label {Text="仅当前用户使用。需要 Edge WebView2 运行时。不会注册开机启动、\n监控任务或自动清理。移除前请停用并移除监控任务，再删除程序目录。"};
         hint.Font=new Font(Font.FontFamily,9);
@@ -168,7 +238,7 @@ sealed class Setup : Form {
                 dest.ReadOnly=true;
                 browse.Enabled=shortcut.Enabled=false;
                 cancel.Text="关闭";
-                if(shortcut.Checked) MakeShortcut(path);
+                if(shortcut.Checked) MakeShortcut(path,Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
             } catch(Exception ex){MessageBox.Show(this,ex.Message,Text);}
             finally{install.Enabled=true; UseWaitCursor=false;}
         };

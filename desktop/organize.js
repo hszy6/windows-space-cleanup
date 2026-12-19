@@ -27,9 +27,11 @@ function ruleLabels() {
 function ruleStatus(r) {
   return {
     busy:
-      r.mode === 'wsl'
-        ? t('请先停止此发行版，再检查', 'Stop this distribution and recheck')
-        : t('请先完全退出软件，再检查', 'Close the app and recheck'),
+      r.key === 'npm'
+        ? t('检测到 Node.js，无法确认缓存空闲，已跳过', 'Node.js detected. Cache may be in use.')
+        : r.mode === 'wsl'
+          ? t('请先停止此发行版，再检查', 'Stop this distribution and recheck')
+          : t('请先完全退出软件，再检查', 'Close the app and recheck'),
     'project-review': t(
       '含版本库或私密配置，请用开发工具迁移',
       'Repository or private settings. Relocate in your IDE.',
@@ -277,8 +279,85 @@ function runRules(p, undo, remember = false) {
     t('核对文件、目标空间和软件占用', 'Verifying data, free space and apps'),
   );
 }
+function originalActions(p) {
+  return (p.originals || [])
+    .map((item, index) => {
+      const r = p.rows.find((r) => r.key === item.key);
+      const restore = item.state !== 'retained';
+      if (!restore && (!r || r.completed !== 'migration' || storageDirty(p))) return '';
+      const label = r ? storageName(r) : esc(item.key);
+      const status = !restore
+        ? t('原件保留，确认新位置可用后再释放', 'Originals retained. Check the new folder first.')
+        : item.state === 'released'
+          ? t('已释放，独立备份保留', 'Space reclaimed. Backup retained.')
+          : t('上次未完成，可从备份补回', 'Interrupted. Restore from backup.');
+      return row(
+        '<div><b>' + label + '</b><p>' + status + '</p></div>',
+        btn(
+          'rulesOriginal',
+          restore ? t('恢复原件', 'Restore originals') : t('核对并释放原件', 'Review and reclaim'),
+          restore ? 'recover' : 'check',
+          'small',
+          String(index),
+        ),
+      );
+    })
+    .join('');
+}
+function runOriginal(p, index) {
+  const item = p.originals?.[index];
+  if (!item) return;
+  const restore = item.state !== 'retained';
+  const verb = restore ? 'restore-originals' : 'release-originals';
+  request(
+    'preview',
+    { verb, key: item.key, batch: item.batch },
+    (plan) => {
+      if (!plan.canApply) return error(t('请重新核对。', 'Check again.'));
+      request(
+        'apply',
+        {},
+        (d) => {
+          invalidateGoal(true);
+          state.drives = d.measured_drives;
+          state.tree = state.dupes = state.recovery = state.folders = state.groups = null;
+          request('rules', {}, (fresh) => {
+            openRules(fresh);
+            modal(
+              restore
+                ? t('已恢复原件', 'Originals restored')
+                : t('原件已安全转存', 'Originals backed up'),
+              '<p>' +
+                num(d.count) +
+                t(' 个文件 · 源盘可用空间变化 ', ' files · Change in free space ') +
+                (d.delta < 0 ? '−' : '+') +
+                size(Math.abs(d.delta)) +
+                '</p>' +
+                note(
+                  restore
+                    ? t(
+                        '当前保存位置不变。需要时可再撤销设置。',
+                        'Storage location unchanged. You can now undo the settings.',
+                      )
+                    : t(
+                        '可在上次优化中恢复原件。备份不会自动清除。',
+                        'Restore from Last change. Backups are kept.',
+                      ),
+                ) +
+                labeledPath(t('备份', 'Backup'), d.backup, ''),
+              btn('close', t('完成', 'Done'), 'check', 'primary'),
+            );
+          });
+        },
+        t('正在逐个核对文件', 'Verifying files'),
+      );
+    },
+    t('核对原件、备份和可用空间', 'Checking originals, backup and available space'),
+  );
+}
 function ruleAction(op, v) {
   const p = storagePlan;
+  if (op === 'rulesOriginal' && p) return runOriginal(p, v);
   if (op === 'rulesRefresh') return checkRules(p?.explicit && !p.invalid ? p.rules : null);
   if (!p) return;
   if (

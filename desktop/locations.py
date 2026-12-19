@@ -145,6 +145,11 @@ def plain_path(p):
 def local_path(text):
     require(
         isinstance(text, str)
+        and len(text) > 3
+        and text[1:3] in (":\\", ":/")
+        and not any(
+            part in ("", ".", "..") for part in text[3:].replace("/", "\\").rstrip("\\").split("\\")
+        )
         and not any(
             ord(c) < 32 or c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
             for c in text

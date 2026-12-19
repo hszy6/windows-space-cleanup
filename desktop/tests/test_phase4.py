@@ -253,6 +253,16 @@ class PhaseFour(unittest.TestCase):
             self.assertEqual(guard.daily()["count"], 0)
             ps.assert_not_called()
 
+    def test_recommend_does_not_expand_explicit_scope(self):
+        self.remember()
+        self.make(self.pip / "keep")
+        result = self.command(
+            "plan", "--recommend", "--set", "downloads=" + self.rules["downloads"]
+        )
+        self.assertEqual(result["count"], 1)
+        self.assertNotIn("pip", result["summary"])
+        self.assertTrue((self.pip / "keep").exists())
+
     def test_skill_recommends_only_suitable_automatic_items(self):
         self.remember()
         self.make(self.pip / "a")

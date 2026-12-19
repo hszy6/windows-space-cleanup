@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Obj = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Desktop")]
-[assembly: AssemblyVersion("0.9.1.0")]
+[assembly: AssemblyVersion("ASSEMBLY_VERSION")]
 
 sealed class Desktop : Form {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
@@ -43,7 +43,7 @@ sealed class Desktop : Form {
 
     Desktop(bool check) {
         test = check;
-        Text = "空间助手   ·   Windows Space Cleanup";
+        Text = "空间助手   ·   Windows Space Cleanup   " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
         var area = Screen.PrimaryScreen.WorkingArea;
@@ -143,6 +143,7 @@ sealed class Desktop : Form {
     }
 
     static readonly Obj Verbs = new Obj {
+        {"release-originals","核实并释放原件 / Reclaim originals"}, {"restore-originals","恢复原件 / Restore originals"},
         {"apply-rules","应用存储规范 / Apply storage rules"}, {"undo-rules","撤销上批设置 / Undo storage rules"},
         {"goal-step","执行目标方案中的单项 / Apply one step"}, {"unstage","恢复暂存文件 / Restore downloads"},
         {"clean","移入隔离区 / Quarantine"}, {"restore","恢复文件 / Restore"}, {"purge","永久清除隔离副本 / Permanently purge"},
@@ -154,6 +155,9 @@ sealed class Desktop : Form {
     string Description(Obj request, Obj result) {
         var verb = Field(request,"verb");
         var label = Verbs[verb].ToString();
+        if (verb=="release-originals" || verb=="restore-originals")
+            return label+"\n\n"+Field(result,"summary")+"\n\n"+
+                T("仅执行这一项，是否确认？","Continue with just this item?");
         if (verb=="apply-rules" || verb=="undo-rules")
             return (verb == "apply-rules" ? T("确认优化存储", "Optimize storage") : T("确认撤销", "Undo changes"))+"\n\n"+Field(result,"summary")+"\n\n"+
                 T("仅执行上述操作。确认继续吗？","Continue with the listed changes?");

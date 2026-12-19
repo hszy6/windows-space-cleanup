@@ -150,6 +150,18 @@ def inspect(binding, row, avoid, processes):
     raw, _ = binding.read()
     if raw != str(src):
         row["source"] = raw
+        # A portable install inside an existing workspace blocks writes, not read-only recognition.
+        if (
+            binding.key == "codex-work"
+            and Path(raw) == dst
+            and dst.drive.upper() != src.drive.upper()
+            and Path(__file__).resolve().is_relative_to(dst)
+            and not preferences.excluded(
+                dst, [p for p in avoid if Path(p) != Path(__file__).resolve().parents[1]], True
+            )
+        ):
+            row["status"] = "matched"
+            return row
         require(
             Path(raw).drive.upper() != src.drive.upper()
             and not preferences.excluded(Path(raw), avoid, True),

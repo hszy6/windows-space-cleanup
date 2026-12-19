@@ -37,6 +37,11 @@ def parser():
     undo = sub.add_parser("undo", allow_abbrev=False)
     undo.add_argument("batch")
     undo.add_argument("--apply", metavar="PREVIEW_TOKEN")
+    for action in ("release-originals", "restore-originals"):
+        command = sub.add_parser(action, allow_abbrev=False)
+        command.add_argument("batch")
+        command.add_argument("key")
+        command.add_argument("--apply", metavar="PREVIEW_TOKEN")
     return p
 
 
@@ -48,6 +53,7 @@ def describe(data):
         baseline=data.get("baseline", False),
         profile=data["profile"],
         events=data.get("events", {}),
+        originals=data.get("originals", []),
         last=data["last"],
         unavailable=bool(not data["drives"] or data.get("invalid")),
         locations=[
@@ -55,6 +61,8 @@ def describe(data):
                 app=r["family"],
                 category=r["group"],
                 state=r["status"],
+                targetState=r.get("targetState", "unknown"),
+                completed=r.get("completed"),
                 change=r["event"],
                 opt_in=r["optional"],
                 skip=r["skip"],
@@ -107,7 +115,7 @@ def proposal(args, cfg):
         and not r["skip"]
         and not r["optional"]
         and r["mode"] in ("setting", "copy")
-        and (args.recommend or not locations or r["group"] in locations)
+        and (not locations or r["group"] in locations)
     ]
     folders = (
         []
@@ -137,6 +145,16 @@ def run(args):
     if args.action == "check":
         return describe(organize.survey(cfg))
     result = {}
+    if args.action in ("release-originals", "restore-originals"):
+        q = dict(verb=args.action, batch=args.batch, key=args.key)
+        with contextlib.redirect_stderr(None):
+            detail = organize.execute(q, cfg, args.apply)
+        if args.apply:
+            return {
+                k: detail[k]
+                for k in ("status", "batch", "count", "bytes", "free_before", "free_after", "delta")
+            }
+        return dict(detail, status="preview")
     if args.action == "undo":
         q = dict(verb="undo-rules", batch=args.batch)
     else:
@@ -169,7 +187,10 @@ def run(args):
 
 def main():
     try:
-        output = run(parser().parse_args())
+        command = parser()
+        if sum(arg.partition("=")[0] == "--apply" for arg in sys.argv[1:]) > 1:
+            command.error("Duplicate confirmation")
+        output = run(command.parse_args())
     except Exception as exc:
         print(json.dumps(dict(error=str(exc)[:500] or type(exc).__name__)))
         return 1

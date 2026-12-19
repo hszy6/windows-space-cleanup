@@ -108,6 +108,255 @@ class StorageRules(unittest.TestCase):
     def survey(self):
         return {i["key"]: i for i in engine.handle(dict(op="rules", rules=self.rules))["rows"]}
 
+    def original(self, batch, key="pip", restore=False, apply=True):
+        q = dict(
+            op="preview",
+            verb="restore-originals" if restore else "release-originals",
+            batch=batch,
+            key=key,
+        )
+        plan = engine.handle(q)
+        return engine.handle(q, token=plan["token"]) if apply else plan
+
+    def test_offload_cache_restore_ads_and_undo(self):
+        f = self.make(self.pip / "nested/data", "verified")
+        ads = Path(str(f) + ":meta")
+        self.make(ads, "metadata")
+        untouched = self.make(self.local / "sibling" / "other")
+        batch = self.run_change("pip")["batch"]
+        self.assertEqual(engine.handle(dict(op="rules"))["originals"][0]["state"], "retained")
+        plan = self.original(batch, apply=False)
+        self.assertTrue(f.exists())
+        self.assertFalse(Path(plan["backup"]).exists())
+        result = self.original(batch)
+        self.assertEqual(result["delta"], result["free_after"] - result["free_before"])
+        self.assertFalse(f.exists())
+        self.assertTrue(untouched.exists())
+        self.assertEqual((Path(result["backup"]) / "nested/data").read_text(), "verified")
+        self.assertTrue((Path(result["destination"]) / "nested/data").exists())
+        with self.assertRaisesRegex(ValueError, "Restore offloaded"):
+            self.undo()
+        self.original(batch, restore=True)
+        self.assertEqual(f.read_text(), "verified")
+        self.assertEqual(ads.read_text(), "metadata")
+        self.undo()
+        self.assertTrue(untouched.exists())
+
+    def test_offload_conflict_and_corrupt_backup(self):
+        f = self.make(self.pip / "item")
+        batch = self.run_change("pip")["batch"]
+        result = self.original(batch)
+        self.make(f, "new")
+        with self.assertRaises(ValueError):
+            self.original(batch, restore=True)
+        self.assertEqual(f.read_text(), "new")
+        f.rename(f.parent.parent / "outside")
+        self.make(Path(result["backup"]) / "item", "corrupt")
+        with self.assertRaises(ValueError):
+            self.original(batch, restore=True)
+        self.assertFalse(f.exists())
+
+    def test_offload_interrupted_keeps_recovery(self):
+        files = [self.make(self.pip / name) for name in ("first", "second")]
+        batch = self.run_change("pip")["batch"]
+        real = rules.mg.remove_verified
+
+        def fail(p, *args):
+            if not all(path.exists() for path in files):
+                raise OSError("interrupted")
+            real(p, *args)
+
+        with patch.object(rules.mg, "remove_verified", side_effect=fail):
+            with self.assertRaises(OSError):
+                self.original(batch)
+        self.assertEqual(sum(f.exists() for f in files), 1)
+        self.assertEqual(engine.handle(dict(op="rules"))["originals"][0]["state"], "releasing")
+        self.original(batch, restore=True)
+        self.assertTrue(all(f.exists() for f in files))
+
+    def test_offload_linked_folder_restores_before_undo(self):
+        f = self.make(self.docs / "Codex/note.txt")
+        batch = self.run_change("codex-work")["batch"]
+        original = self.docs / "Codex.wsc-original/note.txt"
+        self.original(batch, "codex-work")
+        self.assertTrue(f.exists())
+        self.assertFalse(original.exists())
+        self.original(batch, "codex-work", restore=True)
+        self.assertTrue(original.exists())
+        self.undo()
+        self.assertEqual(f.read_text(), "example")
+
+    def test_offload_refuses_swapped_file_and_arbitrary_scope(self):
+        f = self.make(self.pip / "item")
+        batch = self.run_change("pip")["batch"]
+        q = dict(op="preview", verb="release-originals", batch=batch, key="pip")
+        preview = engine.handle(q)
+        for bad in [
+            dict(key="*"),
+            dict(batch="other"),
+            dict(source=str(self.home)),
+            dict(key=["pip"]),
+            dict(path="/"),
+        ]:
+            with self.assertRaises(ValueError):
+                engine.handle(dict(q, **bad), token=preview["token"])
+        old = f.stat()
+        f.rename(self.home / "other")
+        self.make(f)
+        os.utime(f, ns=(old.st_atime_ns, old.st_mtime_ns))
+        with self.assertRaises(ValueError):
+            engine.handle(q, token=preview["token"])
+        self.assertTrue(f.exists())
+
+    def test_offload_blocks_protected_changed_busy_and_full(self):
+        f = self.make(self.pip / "item")
+        batch = self.run_change("pip")["batch"]
+        self.busy.return_value = True
+        with self.assertRaises(ValueError):
+            self.original(batch)
+        self.busy.return_value = False
+        with patch.object(rules.shutil, "disk_usage", return_value=shutil_usage(0)):
+            with self.assertRaises(ValueError):
+                self.original(batch)
+        with patch.object(
+            engine.preferences,
+            "load",
+            return_value=dict(engine.preferences.defaults(), exclude=[str(f)]),
+        ):
+            with self.assertRaises(ValueError):
+                self.original(batch)
+        self.make(self.target / "Cache/pip/item", "different")
+        with self.assertRaises(ValueError):
+            self.original(batch)
+        self.assertTrue(f.exists())
+
+    def test_offload_block_substituted_junction_and_hardlink(self):
+        import _winapi
+
+        f = self.make(self.pip / "original")
+        batch = self.run_change("pip")["batch"]
+        q = dict(op="preview", verb="release-originals", batch=batch, key="pip")
+        plan = engine.handle(q)
+        outside = self.home / "unrelated"
+        untouched = self.make(outside / "original", "do not touch")
+        parked = self.pip.with_name("parked")
+        self.pip.rename(parked)
+        _winapi.CreateJunction(str(outside), str(self.pip))
+        try:
+            with self.assertRaises((ValueError, OSError)):
+                engine.handle(q, token=plan["token"])
+        finally:
+            self.pip.rmdir()
+            parked.rename(self.pip)
+        self.assertEqual(untouched.read_text(), "do not touch")
+        os.link(f, self.home / "alias")
+        with self.assertRaises(ValueError):
+            engine.handle(q, token=plan["token"])
+        self.assertTrue(f.exists())
+        self.assertFalse(Path(plan["backup"]).exists())
+
+    def test_offload_backup_copy_failure_never_removes_original(self):
+        f = self.make(self.pip / "original")
+        batch = self.run_change("pip")["batch"]
+        with patch.object(rules.mg, "copy_tree", side_effect=OSError("copy interrupted")):
+            with self.assertRaises(OSError):
+                self.original(batch)
+        self.assertEqual(f.read_text(), "example")
+        self.assertEqual(engine.handle(dict(op="rules"))["originals"][0]["state"], "retained")
+
+    def test_replaced_live_root_and_legacy_record_never_offer_release(self):
+        f = self.make(self.pip / "original")
+        batch = self.run_change("pip")["batch"]
+        live = self.target / "Cache/pip"
+        parked = self.target / "previous"
+        live.rename(parked)
+        live.mkdir()
+        self.assertNotIn("completed", self.survey()["pip"])
+        with self.assertRaises(ValueError):
+            self.original(batch)
+        db = rules.history()
+        del db["stack"][-1]["items"][0]["source_scope"]
+        rules.operations.save(rules.history_file(), db)
+        self.assertEqual(engine.handle(dict(op="rules"))["originals"], [])
+        with self.assertRaises(ValueError):
+            self.original(batch)
+        self.assertTrue(f.exists())
+
+    def test_offload_restore_does_not_touch_unselected_empty_files(self):
+        self.make(self.pip / "original")
+        empty = self.make(self.pip / "empty", "")
+        batch = self.run_change("pip")["batch"]
+        self.original(batch)
+        self.assertTrue(empty.exists())
+        empty.rename(self.home / "elsewhere")
+        with self.assertRaisesRegex(ValueError, "Not part of this release"):
+            self.original(batch, restore=True)
+        self.assertFalse(empty.exists())
+
+    def test_offload_skill_and_desktop_status(self):
+        import storage_plan
+
+        self.make(self.media["pictures"] / "photo.jpg")
+
+        def check():
+            return storage_plan.run(storage_plan.parser().parse_args(["check"]))
+
+        def location():
+            return next(r for r in check()["locations"] if r["app"] == "pictures")
+
+        self.assertEqual(location()["targetState"], "missing")
+        batch = self.run_change("pictures")["batch"]
+        self.assertEqual(location()["completed"], "migration")
+        self.assertEqual(check()["originals"], engine.handle(dict(op="rules"))["originals"])
+        args = ["release-originals", batch, "pictures"]
+        preview = storage_plan.run(storage_plan.parser().parse_args(args))
+        self.assertEqual(preview["status"], "preview")
+        result = storage_plan.run(
+            storage_plan.parser().parse_args(args + ["--apply", preview["token"]])
+        )
+        self.assertEqual(result["status"], "released")
+        self.original(batch, "pictures", restore=True)
+        self.undo()
+
+    def test_no_scope_widening_on_untrusted_paths(self):
+        self.make(self.pip / "candidate")
+        for path in (
+            "/",
+            self.target.anchor,
+            ".",
+            str(self.target) + "/./extra",
+            str(self.target) + "/one/../two",
+            str(self.target) + "/x*",
+        ):
+            with self.assertRaises(ValueError):
+                engine.handle(dict(self.q, rules=dict(self.rules, cache=path), keys=["pip"]))
+        for changes in [
+            dict(keys="pip"),
+            dict(keys=["pip", "pip"]),
+            dict(files=""),
+            dict(keys=["pip"], remember=True),
+            dict(unknown="*"),
+        ]:
+            with self.assertRaises(ValueError):
+                engine.handle(dict(self.q, **changes))
+        for name in ("..\\escape", "x\\..\\outside", str(self.home / "protected"), "\\", "", "x:*"):
+            with self.assertRaises(ValueError):
+                rules.mg.copy_tree(self.pip, self.target / "bad", {name: None})
+        self.assertFalse((self.target / "bad").exists())
+        self.assertFalse((self.home / "protected").exists())
+
+    def test_portable_inside_live_workspace_is_read_only_match(self):
+        self.make(self.docs / "Codex/note")
+        self.run_change("codex-work")
+        dest = Path(self.rules["workspace"])
+        with (
+            patch.object(rules, "__file__", str(dest / "portable/desktop/organize.py")),
+            patch.object(rules.personal, "__file__", str(dest / "portable/desktop/personal.py")),
+        ):
+            self.assertEqual(self.survey()["codex-work"]["status"], "matched")
+            with self.assertRaises(ValueError):
+                self.undo()
+
     def test_real_copy_registry_profiles_projects_and_undo(self):
         for folder in self.media.values():
             folder.mkdir()
@@ -447,7 +696,7 @@ class StorageRules(unittest.TestCase):
         self.assertEqual(self.survey()["pip"]["completed"], "migration")
         row = {"destination": str(self.target / "Cache/pip"), "mode": "copy", "key": "pip"}
         with patch.object(rules, "plain_path", side_effect=PermissionError()):
-            engine.describe_folders({"last": None, "rows": [row]}, engine.preferences.defaults())
+            rules.describe_folders({"last": None, "rows": [row]}, engine.preferences.defaults(), {})
         self.assertEqual(row["targetState"], "unknown")
         self.assertNotIn("completed", row)
 

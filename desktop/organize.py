@@ -147,6 +147,7 @@ def create(p):
 
 def identity(p):
     while not mg.present(p):
+        require(p != p.parent, "Volume unavailable")
         p = p.parent
     require(audit.plain(p), "Linked parent")
     return [str(p), mg.file_id(p)]
@@ -362,6 +363,72 @@ def managed(db):
     }
 
 
+def describe_folders(result, cfg, db):
+    """Keep live directory checks separate from the proposed rules and the last applied actions."""
+    import originals
+
+    last = result["last"]
+    result["originals"] = []
+    prior_items = {}
+    if last and last["status"] == "applied":
+        last["folderCount"] = len(db["stack"][-1].get("folders", []))
+        prior_items = managed(db)
+        enabled = {r["key"] for r in result["rows"] if not r.get("skip")}
+        result["originals"] = [
+            e for e in originals.candidates(db) if e["key"] in enabled or e["state"] != "retained"
+        ]
+    avoid = exclusions(cfg)
+    states = {}
+    for row in result["rows"]:
+        if row.get("skip") or not row.get("destination"):
+            continue
+        # A Docker job prepares a backup, not a move to the proposed disk location.
+        target = row.get("backup") if row["mode"] == "docker" else row["destination"]
+        if not target:
+            continue
+        dest = Path(target)
+        if dest not in states:
+            state = "unknown"
+            try:
+                if not preferences.excluded(dest, avoid):
+                    if not plain_path(dest):
+                        state = "missing"
+                    elif dest.is_dir():
+                        state = "present"
+            except (OSError, ValueError):
+                pass
+            states[dest] = state
+        row["targetState"] = states[dest]
+        prior = prior_items.get(row["key"])
+        if prior and prior.get("active_id") and row["status"] == "matched":
+            try:
+                replaced = mg.file_id(dest) != prior["active_id"]
+            except OSError:
+                replaced = True
+            if replaced:
+                if not row["event"]:
+                    result["events"]["review"] = result["events"].get("review", 0) + 1
+                    if result.get("startup"):
+                        result["startup"]["changed"] += 1
+                row.update(status="review", event="review", drift=True)
+                continue
+        if (
+            not prior
+            or not prior.get("started")
+            or row["status"] != "matched"
+            or states[dest] != "present"
+            or Path(row["source"]) != dest
+            or Path(prior["destination"]) != dest
+            or prior["group"] != row["group"]
+            or row["mode"] == "docker"
+        ):
+            continue
+        if prior["mode"] in ("copy", "link", "wsl") and prior.get("digest"):
+            row["completed"] = "migration"
+        elif prior["mode"] == "setting":
+            row["completed"] = "setting"
+
+
 def survey(cfg, custom=None, *, profile=None, sentence=None):
     db = history()
     saved = standard.current(db)
@@ -440,6 +507,7 @@ def survey(cfg, custom=None, *, profile=None, sentence=None):
         dict(interrupted=db["stack"][-1]["status"] != "applied", changed=0) if db["stack"] else None
     )
     standard.decorate(result, db, profile, expected)
+    describe_folders(result, cfg, db)
     return result
 
 
@@ -532,6 +600,25 @@ def enough(needed, cfg):
 
 def plan(q, cfg, db):
     require(
+        set(q)
+        <= {
+            "op",
+            "lang",
+            "verb",
+            "keys",
+            "folders",
+            "rules",
+            "files",
+            "profile",
+            "revision",
+            "remember",
+        }
+        and type(q.get("remember", False)) is bool
+        and type(q.get("files", [])) is list
+        and not (q.get("remember") and (q["keys"] or q["folders"] or q.get("files"))),
+        "Invalid storage scope",
+    )
+    require(
         not db["stack"] or db["stack"][-1]["status"] == "applied",
         "上次任务中断，请先回滚 / Recover previous batch first",
     )
@@ -603,6 +690,7 @@ def plan(q, cfg, db):
             virtual.plan(b, item, needed)
         elif item["mode"] in ("copy", "link"):
             files, total, required = snapshot(src)
+            item["source_scope"] = tree_scope(src, files)
             if item["optional"]:
                 personal.verify_contents(files)
             if item["mode"] == "link":
@@ -658,6 +746,10 @@ def plan(q, cfg, db):
     )
 
 
+def tree_scope(root, files):
+    return mg.signature({name: mg.file_id(mg.member(root, name)) for name in files})
+
+
 def copy_selected(f):
     src, dst = Path(f["source"]), Path(f["destination"])
     create(dst.parent)
@@ -706,6 +798,10 @@ def prepare(item):
 def check_undo(db, cfg):
     require(db["stack"], "没有可撤销的批次 / No batch to undo")
     top = db["stack"][-1]
+    require(
+        not any(i.get("offload") for i in top["items"]),
+        "请先恢复本批已释放的原件 / Restore offloaded originals before undo",
+    )
     bindings = adapters(cfg)
     steps = []
     needed = Counter()
@@ -807,6 +903,8 @@ def commit(plan, db, cfg):
     require(len(json.dumps(db)) < 15 * 2**20, "历史记录容量不足，请先核对旧批次 / History full")
     operations.save(history_file(), db)
     try:
+        for key, expected in zip(batch["folders"], batch["folder_ids"], strict=True):
+            require(identity(Path(batch["rules"][key])) == expected, "Target parent changed")
         for key in batch["folders"]:
             folder = Path(batch["rules"][key])
             # The verified copy routine must create its own private, empty destination.
@@ -818,6 +916,19 @@ def commit(plan, db, cfg):
         for index, i in enumerate(plan["items"], 1):
             progress("copying", index, batch["count"], i["app"])
             b = bindings[i["key"]]
+            require(
+                Path(i["destination"]) == Path(plan["rules"][b.group]) / b.leaf,
+                "Destination outside selected rule",
+            )
+            if i["mode"] in ("copy", "link"):
+                source = Path(i["source"])
+                checked = snapshot(source)[0]
+                require(
+                    identity(source) == i["source_id"]
+                    and tree_scope(source, checked) == i["source_scope"]
+                    and mg.signature(checked) == i["digest"],
+                    "Source identity changed",
+                )
             if isinstance(b, virtual.Disk):
                 virtual.prepare(b, i)
             else:
@@ -855,7 +966,7 @@ def commit(plan, db, cfg):
             if i["mode"] == "docker":
                 continue
             require(bindings[i["key"]].read()[0] == i["after"], "Setting did not persist")
-            if i["key"] in ("pip", "uv", "npm", "go"):
+            if i["mode"] in ("copy", "link") or i["key"] in ("pip", "uv", "npm", "go"):
                 i["active_id"] = mg.file_id(Path(i["destination"]))
         batch["status"] = "applied"
         db["rules"] = batch["rules"]
@@ -885,8 +996,17 @@ def execute(q, cfg, token):
 
 def operation(q, cfg, token):
     db = history()
+    require(
+        q.get("verb") in ("release-originals", "restore-originals", "apply-rules", "undo-rules"),
+        "Unknown storage action",
+    )
+    if q["verb"] in ("release-originals", "restore-originals"):
+        import originals
+
+        return originals.run(q, cfg, token, db)
     undo = q["verb"] == "undo-rules"
     if undo:
+        require(set(q) <= {"op", "lang", "verb", "batch"}, "Unexpected undo scope")
         steps = check_undo(db, cfg)
         p = db["stack"][-1]
         require(q.get("batch") == p["batch"], "Batch changed")

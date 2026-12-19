@@ -254,6 +254,17 @@ async function main() {
                 result.profile = result.savedProfile = { groups: [], protect: [], mute: [] };
                 result.baseline = true;
                 const moved = window.mediaDemo === 'moved';
+                result.originals =
+                  moved && !window.didRestore
+                    ? [
+                        {
+                          key: 'pictures',
+                          batch: 'demo',
+                          bytes: g,
+                          state: window.didRelease ? 'released' : 'retained',
+                        },
+                      ]
+                    : [];
                 const available = window.mediaDemo !== 'initial';
                 result.existing = ['projects', 'cache', 'downloads', ...(available ? ['pictures'] : [])];
                 result.last = {
@@ -468,7 +479,7 @@ async function main() {
               break;
             }
             case 'preview':
-              if (q.verb.endsWith('-rules')) {
+              if (q.verb.endsWith('-rules') || q.verb.endsWith('-originals')) {
                 window.rulePending = q;
                 result = { action: q.verb, canApply: true };
                 break;
@@ -503,6 +514,21 @@ async function main() {
                 window.decline = false;
                 setTimeout(() => window.deliver({ data: { cancelled: true } }), 10);
                 return;
+              }
+              if (window.rulePending?.verb.endsWith('-originals')) {
+                const plan = window.rulePending;
+                if (plan.key !== 'pictures' || plan.batch !== 'demo')
+                  throw new Error('wrong original scope');
+                window.didRelease = plan.verb === 'release-originals';
+                window.didRestore = !window.didRelease;
+                result = {
+                  backup: 'D:\\Backup\\demo',
+                  count: 1,
+                  bytes: g,
+                  delta: window.didRelease ? g : -g,
+                };
+                window.rulePending = null;
+                break;
               }
               if (window.rulePending && window.mediaDemo) {
                 window.mediaDemo = window.rulePending.verb === 'apply-rules' ? 'moved' : 'undone';
@@ -677,6 +703,13 @@ async function main() {
       ),
     );
     await page.setViewportSize({ width: 1220, height: 810 });
+    await hit('rulesOriginal', '0');
+    assert.match(await page.locator('dialog[open]').innerText(), /原件已安全转存/);
+    await hit('close');
+    assert.equal(await page.locator('main [data-action=rulesUndo]').count(), 0);
+    await hit('rulesOriginal', '0');
+    assert.match(await page.locator('dialog[open]').innerText(), /已恢复原件/);
+    await hit('close');
     await hit('rulesUndo');
     await hit('close');
     assert.equal(await page.locator('main .operation-state.complete').count(), 0);

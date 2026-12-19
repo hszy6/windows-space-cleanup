@@ -1,6 +1,7 @@
 """Verified NTFS migration for closed, ordinary per-user data folders."""
 
 import _winapi
+import contextlib
 import csv
 import ctypes
 import hashlib
@@ -39,6 +40,10 @@ def validate_name(path):
     for part in path.parts[1:]:
         require(
             not part.endswith((" ", "."))
+            and not any(
+                ord(c) < 32 or c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+                for c in part
+            )
             and not any(c in part for c in ':*?"<>|')
             and not Path(part).is_reserved(),
             "Ambiguous Windows path",
@@ -103,7 +108,35 @@ def streams(path):
         k.FindClose(wt.HANDLE(handle))
 
 
-def remove_verified(path, expected, file_key=None):
+@contextlib.contextmanager
+def pinned_parent(path):
+    """Deny renames of the local parent chain during an individual file operation."""
+    validate_name(path)
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = k.CreateFileW
+    create.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE]
+    create.restype = wt.HANDLE
+    with contextlib.ExitStack() as stack:
+        for folder in reversed(path.parents):
+            if folder == Path(folder.anchor):
+                continue
+            # FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT. No FILE_SHARE_DELETE.
+            handle = create(str(folder), 0x80, 3, None, 3, 0x02200000, None)
+            if handle == wt.HANDLE(-1).value:
+                raise ctypes.WinError(ctypes.get_last_error())
+            stack.callback(k.CloseHandle, wt.HANDLE(handle))
+            require(
+                folder.is_dir() and not folder.lstat().st_file_attributes & BLOCK, "Parent changed"
+            )
+        yield
+
+
+def remove_verified(path, expected, file_key):
+    with pinned_parent(path):
+        _remove_locked(path, expected, file_key)
+
+
+def _remove_locked(path, expected, file_key):
     """Prevent concurrent writes to the main stream while verifying and deleting."""
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     create = k.CreateFileW
@@ -125,7 +158,7 @@ def remove_verified(path, expected, file_key=None):
         raise
     with os.fdopen(fd, "rb") as f:
         info = os.fstat(fd)
-        require(file_key is None or [info.st_dev, info.st_ino] == file_key, "File replaced")
+        require([info.st_dev, info.st_ino] == file_key, "File replaced")
         require(
             stat.S_ISREG(info.st_mode)
             and info.st_nlink == 1
@@ -202,7 +235,30 @@ def signature(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+def member(root, name):
+    """Resolve a single manifest entry without accepting absolute paths or traversal."""
+    require(type(name) is str and bool(name), "Missing member name")
+    rel = Path(name)
+    require(
+        rel.parts and not rel.anchor and ".." not in rel.parts and str(rel) == name,
+        "Member outside the approved folder",
+    )
+    path = root / rel
+    validate_name(path)
+    require(path.is_relative_to(root) and not is_protected(path), "Protected member")
+    return path
+
+
 def copy_tree(src, dst, files, existing=None, staging=None):
+    for folder in (src, dst):
+        validate_name(folder)
+    require(
+        not src.is_relative_to(dst) and not dst.is_relative_to(src) and plain(dst.parent),
+        "Overlapping or redirected copy",
+    )
+    for rel in files:
+        member(src, rel)
+        member(dst, rel)
     if existing is None:
         private_directory(dst)
         existing = {}
@@ -457,11 +513,15 @@ class Migration:
         finally:
             probe.unlink()
 
-    def release(self, files):
+    def release(self, files, ids=None):
+        import staging
+
+        if ids is None:
+            ids = {r: file_id(member(self.old, r)) for r in files}
         # Only files in the verified, immutable snapshot are eligible. Never use rmtree.
         for rel in sorted(files, key=lambda r: -len(Path(r).parts)):
-            p = self.old / rel
-            require(plain(p), "Unexpected link in original")
+            p = member(self.old, rel)
+            require(plain(p) and file_id(p) == ids[rel], "Unexpected or replaced original")
             if files[rel] is None:
                 p.rmdir()
             else:
@@ -469,7 +529,8 @@ class Migration:
                     p.lstat().st_nlink == 1 and not p.lstat().st_file_attributes & 1,
                     "Read-only or linked original retained",
                 )
-                remove_verified(p, files[rel])
+                with staging.read_guard(member(self.backup, rel), files[rel]):
+                    remove_verified(p, files[rel], ids[rel][:2])
         self.old.rmdir()
 
     def rollback(self, files, intact):
@@ -542,6 +603,8 @@ class Migration:
                     intact = original == files
                     binding.append(signature(original))
                     if action == "release":
+                        ids = {r: file_id(member(self.old, r)) for r in original}
+                        binding.append(signature(ids))
                         require(
                             all(r in backup and backup[r] == v for r, v in original.items()),
                             "Original changed. Retain for reconciliation.",
@@ -593,7 +656,7 @@ class Migration:
         if action in ("move", "resume"):
             self.move(files, existing)
         elif action == "release":
-            self.release(original)
+            self.release(original, ids)
         elif action == "rollback":
             self.rollback(files, intact)
         else:

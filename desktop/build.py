@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -18,7 +19,14 @@ sys.path.insert(0, str(ROOT))
 from setup_skill import FILES  # noqa: E402
 
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-NAME = "SpaceCleanup-Desktop-Preview9.1-x64"
+VERSION = (HERE / "VERSION").read_text(encoding="ascii").strip()
+if not re.fullmatch(r"0\.\d+\.\d+-preview\.\d+", VERSION):
+    raise ValueError("Invalid Desktop preview version")
+ASSEMBLY = VERSION.split("-")[0] + "." + VERSION.split(".")[-1]
+PREVIEW = ASSEMBLY.split(".")[1]
+if ASSEMBLY.split(".")[2] != "0":
+    PREVIEW += "." + ASSEMBLY.split(".")[2]
+NAME = f"SpaceCleanup-Desktop-Preview{PREVIEW}-x64"
 RUNTIME = (
     "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
     "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
@@ -91,6 +99,7 @@ def document():
         + "\n"
         + (HERE / "organize.css").read_text(encoding="utf-8")
     )
+    script = script.replace("PREVIEW_NUMBER", PREVIEW)
     key = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return (
         template.replace("APP_HASH", key)
@@ -155,7 +164,7 @@ def build(folder, cache):
     app = folder / "portable"
     app.mkdir()
     runtime(cache, app)
-    (app / "VERSION").write_text("0.9.1-preview.1\n", encoding="ascii")
+    (app / "VERSION").write_text(VERSION + "\n", encoding="ascii")
     for name in [n for n in FILES if n.startswith("scripts/")] + [
         "NOTICE.md",
         "SECURITY.md",
@@ -165,6 +174,7 @@ def build(folder, cache):
         "desktop/storage_plan.py",
         "desktop/locations.py",
         "desktop/organize.py",
+        "desktop/originals.py",
         "desktop/personal.py",
         "desktop/workapps.py",
         "desktop/virtual.py",
@@ -179,8 +189,12 @@ def build(folder, cache):
     html.write_bytes(document().encode("utf-8"))
     ico = folder / "app.ico"
     icon(ico)
+    host = folder / "Host.cs"
+    host.write_bytes(
+        (HERE / "Host.cs").read_bytes().replace(b"ASSEMBLY_VERSION", ASSEMBLY.encode())
+    )
     compile_exe(
-        HERE / "Host.cs",
+        host,
         app / "SpaceCleanup.exe",
         ico,
         {"app.html": html},
@@ -195,6 +209,8 @@ def build(folder, cache):
     setup.write_bytes(
         (HERE / "Setup.cs")
         .read_text(encoding="utf8")
+        .replace("ASSEMBLY_VERSION", ASSEMBLY)
+        .replace("PREVIEW_NUMBER", PREVIEW)
         .replace("ARCHIVE_DIGEST", digest(bundle).upper())
         .encode()
     )

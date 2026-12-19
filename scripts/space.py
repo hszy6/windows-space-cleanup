@@ -144,13 +144,18 @@ def drives():
                 continue
 
 
+class ExactParser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **dict(kwargs, allow_abbrev=False))
+
+
 def main():
     import cleanup
     import operations
     import preferences
     import scanning
 
-    parser = argparse.ArgumentParser(description="Windows space audit, cleanup and migration")
+    parser = ExactParser(description="Windows space audit, cleanup and migration")
     parser.add_argument("--delete-approved-temp", help="Apply an approved top-level Temp preview")
     parser.add_argument(
         "--config", type=Path, help="Explicit local JSON preferences (before action)"
@@ -275,6 +280,9 @@ def main():
         action.add_argument("source", type=Path)
         action.add_argument("destination", type=Path)
         action.add_argument("--apply", metavar="TOKEN")
+    for option in ("--apply", "--delete-approved-temp", "--permanent", "--config"):
+        if sum(arg.partition("=")[0] == option for arg in sys.argv[1:]) > 1:
+            parser.error("Duplicate operation argument")
     args = parser.parse_args()
     if getattr(args, "cancel_file", None):
         args.cancel_file = preferences.valid_path(str(args.cancel_file.absolute()))

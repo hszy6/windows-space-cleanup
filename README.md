@@ -7,7 +7,9 @@
 [![Windows 测试](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml/badge.svg)](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml)
 [下载 ZIP](https://github.com/hszy6/windows-space-cleanup/archive/refs/heads/main.zip) · [目录树、导出与监控](docs/experience.md) · [配置与隔离恢复](docs/preferences.md) · [趋势与预警规则](docs/insights.md) · [迁移与恢复](references/migration.md) · [反馈问题](https://github.com/hszy6/windows-space-cleanup/issues)
 
-## 桌面预览版 9.1 · 按规范优化
+## 桌面预览版 10 · 按规范优化
+
+安装新版默认更新桌面的“空间助手”入口，旧程序保留。完成迁移后先重开软件并试存，再到“上次优化”选择“核对并释放原件”。每次限定一个已核实的目录。程序会核实独立备份、逐一检查原件与新位置，并在完成后显示源盘可用空间变化。恢复原件和撤销保存位置可以分开进行。[适用条件和中断处理](desktop/README.md#释放原件与恢复)
 
 首页区分当前路径、建议位置和计划迁移的目标。未创建的目录会单独标出。已完成的迁移需同时核对批次记录、当前保存位置和目标目录。
 
@@ -23,7 +25,7 @@
 
 将本版 Skill ZIP 和同名 .sha256 文件放在另一台 Windows 电脑的同一目录，交给 Codex。首次安装后只需说“帮我清理一下 C 盘”。旧版 0.4.x 不含完整体检。
 
-> 请核对我提供的 windows-space-cleanup-v0.6.0-rc.1.zip 与同名 .sha256，确认一致后解压到新的临时目录。用 Python 3.10 或更高版本运行包内 setup_skill.py，使用当前 Codex 实际主目录，先预览再安装。已有旧版用带备份的 upgrade，同版本直接使用，新版本不降级。读取安装好的 SKILL.md 和 references/checkup.md，直接帮我清理一下 C 盘，一次说明能清什么、哪些软件数据可以搬、哪些软件的项目或保存目录需要改。移动、删除或改设置都要另行确认。
+> 请核对我提供的 windows-space-cleanup-v0.7.0-rc.1.zip 与同名 .sha256，确认一致后解压到新的临时目录。用 Python 3.10 或更高版本运行包内 setup_skill.py，使用当前 Codex 实际主目录，先预览再安装。已有旧版用带备份的 upgrade，同版本直接使用，新版本不降级。读取安装好的 SKILL.md 和 references/checkup.md，直接帮我清理一下 C 盘，一次说明能清什么、哪些软件数据可以搬、哪些软件的项目或保存目录需要改。移动、删除或改设置都要另行确认。
 
 ## 帮我清理一下 C 盘
 
@@ -35,11 +37,11 @@ python -B scripts/space.py goal --routine --source-drive C:
 python -B scripts/space.py goal --routine --only downloads --destination-drive D: --pick-downloads
 ```
 
-两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 9.1。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
+两条命令都不会移动文件。第二条需有下载候选及支持 Tk 的本机 Python。没有 Tk 时请用 Desktop Preview 10。只在用户明确允许的盘上存放副本，清理与撤销分别预览并确认。没有启用额外的云端服务。
 
 ## 按目标腾空间
 
-可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 9.1 使用同一套离线计算，桌面程序单独提供。勾选下载时在原列表中即时估算，点预览才复核文件。
+可以对 Codex 说“给 C 盘额外腾出 20 GB，可以用 D 盘，不动微信”，也可以接着说“只处理临时文件”。[目标指南](references/goals.md)说明追问、保护范围、复算、单步确认及按批次恢复。Desktop Preview 10 使用同一套离线计算，桌面程序单独提供。勾选下载时在原列表中即时估算，点预览才复核文件。
 
 ```powershell
 python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat
@@ -97,7 +99,7 @@ python -B examples/demo.py demo.html
 
 ## 安装与调用
 
-主分支的 Skill 更新包可从通过的 [Windows tests](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml) 获取 verified-package，或在仓库根目录运行 `python -B tools/package_skill.py --output dist` 构建。[Releases](https://github.com/hszy6/windows-space-cleanup/releases) 仅列出已发布版本。用 `Get-FileHash .\windows-space-cleanup-v0.6.0-rc.1.zip -Algorithm SHA256` 核对摘要后解压。在包含 SKILL.md 的目录中执行下列命令。
+主分支的 Skill 更新包可从通过的 [Windows tests](https://github.com/hszy6/windows-space-cleanup/actions/workflows/windows.yml) 获取 verified-package，或在仓库根目录运行 `python -B tools/package_skill.py --output dist` 构建。[Releases](https://github.com/hszy6/windows-space-cleanup/releases) 仅列出已发布版本。用 `Get-FileHash .\windows-space-cleanup-v0.7.0-rc.1.zip -Algorithm SHA256` 核对摘要后解压。在包含 SKILL.md 的目录中执行下列命令。
 
 ```powershell
 python -B setup_skill.py install

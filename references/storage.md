@@ -23,3 +23,12 @@
 只有用户明确确认这个具体预览，才在原命令后追加 `--apply TOKEN`。失效或结果变化时重新预览和确认，禁止自动重试。执行后运行 check，说明哪些设置已经核实，请用户重开软件试存。操作仅适用于已支持的设置，不能保证应用内部策略或实际写入成功。
 
 用户要求撤销时先用 check 确认最近批次，再运行 `python -I -B desktop/storage_plan.py undo BATCH`。撤销可能涉及桌面版操作，按预览完整说明范围并在确认后用同一命令追加 --apply TOKEN。不要删除保留的原件或备份。日常检查如需定时，用户可在桌面版设置的“每日检查保存位置”中单独开启。
+
+## 迁移后释放与恢复
+
+检查结果中的 targetState 分别以 missing、present、unknown 表示未创建、已存在、待核对。completed 为 migration 才代表已核实迁移，setting 表示只改过位置。已存在本身不证明发生了迁移。
+
+1. 从 check 的 originals 读取批次 batch 和项目 key。retained 代表可以单独预览，未核实前不能计入已释放空间。不要凭软件名称猜测参数。先让用户重开应用确认新位置可以正常保存。
+2. 只预览用户指定的一项，使用 `python -I -B desktop/storage_plan.py release-originals BATCH KEY`。说明原件位置、新位置、备份、文件数、预计占用及风险。旧批次、个人下载选择和不支持的项目不得绕过检查。
+3. 只有在用户单独明确确认该预览后，在原命令后增加 `--apply TOKEN`。报告源盘可用字节变化 delta，可为负数，文件逻辑大小不等于实际释放量。保留独立备份。
+4. 对 released、releasing、restoring 使用 `python -I -B desktop/storage_plan.py restore-originals BATCH KEY` 单项预览。明确确认后追加对应的 `--apply TOKEN`。不覆盖同名文件，不切换设置。撤销批次前先恢复该批已释放的原件。中断、冲突或不匹配时保留现有副本并重新检查。

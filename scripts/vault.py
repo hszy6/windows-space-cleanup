@@ -143,8 +143,10 @@ def quarantine(group, cfg, token=None, details=False, processes=None):
                 == items[str(src)],
                 "Changed source",
             )
-            mg.require(fingerprint(folder / f"{i:08d}.bin") == expected, "Changed backup")
-            mg.remove_verified(src, expected)
+            from staging import read_guard
+
+            with read_guard(folder / f"{i:08d}.bin", expected):
+                mg.remove_verified(src, expected, items[str(src)][:2])
             moved += 1
         except (OSError, ValueError):
             break
@@ -353,7 +355,8 @@ def manage(action, batch, cfg, token=None):
         if action == "purge":
             states[payload.name] = original_state(target, expected)
         work.append((payload, target, expected))
-    check = ticket(action, at, [batch, cfg, record, states, [p.name for p, _, _ in work]])
+    ids = {p.name: mg.file_id(p) for p, _, _ in work}
+    check = ticket(action, at, [batch, cfg, record, states, ids])
     result = dict(
         action=action,
         batch=batch,
@@ -395,7 +398,7 @@ def manage(action, batch, cfg, token=None):
                 mg.require(
                     original_state(target, expected) == states[payload.name], "Original changed"
                 )
-                mg.remove_verified(payload, expected)
+                mg.remove_verified(payload, expected, ids[payload.name][:2])
             done += 1
         except (OSError, ValueError):
             break
@@ -444,8 +447,9 @@ def repair(batch, cfg, token=None):
         return dict(result, token=key, expires=at + cleanup.TTL)
     mg.require(key == token and timestamp(token) == at, "Changed repair preview")
     idle(record["group"])
-    for p, target, expected in copies:
+    for (p, target, expected), (_, payload_id, source_id) in zip(copies, binding, strict=True):
+        mg.require(mg.file_id(target) == source_id, "Original replaced")
         mg.require(plain(p) and original_state(target, expected) == "matching", "Changed original")
-        mg.remove_verified(p, expected)
+        mg.remove_verified(p, expected, payload_id[:2])
     marker.rename(folder / "aborted")
     return dict(result, status="complete", removed=len(copies))

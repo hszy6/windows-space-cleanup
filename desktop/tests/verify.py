@@ -11,7 +11,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
-NAME = "SpaceCleanup-Desktop-Preview9.1-x64"
+sys.path.insert(0, str(HERE.parent))
+from build import NAME, VERSION  # noqa: E402
 
 
 def run(build, scratch):
@@ -38,6 +39,8 @@ def run(build, scratch):
     )
     (folder,) = list(work.glob("WindowsSpaceCleanup-*"))
     with ZipFile(portable) as z:
+        if z.read("VERSION").decode("ascii").strip() != VERSION:
+            raise ValueError("Version mismatch")
         files = set(z.namelist())
         if (
             len(files) != len(z.namelist())
