@@ -76,20 +76,27 @@ async function main() {
                 creative: 'Creative',
                 virtual: 'Virtual',
                 backup: 'Backup',
+                pictures: 'Pictures',
+                videos: 'Videos',
+                music: 'Music',
               };
               const rules =
                 q.rules ||
                 window.savedRules ||
                 Object.fromEntries(Object.entries(defaults).map(([k, v]) => [k, 'D:\\' + v]));
+              if (q.op === 'rules-import') rules.cache = 'D:\\Imported';
               result = {
                 rules,
                 defaults,
                 saved: window.savedRules,
                 last: window.lastRule,
                 drives: [{ drive: 'D:', free: 60 * g }],
+                system: { drive: 'C:', free: 18 * g },
+                appearance: overview.appearance,
                 rows: [
                   {
                     key: 'downloads',
+                    group: 'downloads',
                     app: 'Windows',
                     field: 'Downloads',
                     source: 'C:\\Downloads',
@@ -99,6 +106,7 @@ async function main() {
                   },
                   {
                     key: 'pip',
+                    group: 'cache',
                     app: 'pip',
                     field: 'PIP_CACHE_DIR',
                     source: 'C:\\pip',
@@ -108,15 +116,43 @@ async function main() {
                   },
                   {
                     key: 'chrome-Default',
-                    app: fakeName,
+                    app: 'Chrome',
+                    group: 'downloads',
                     status: 'busy',
                     field: 'download.default_directory',
                     source: fakeName,
                     destination: rules.downloads,
                   },
                   { key: 'go', app: 'Go', field: 'GOCACHE', status: 'matched', source: rules.cache },
+                  {
+                    key: 'qq-7',
+                    group: 'apps',
+                    app: 'QQ',
+                    mode: 'link',
+                    optional: true,
+                    status: 'ready',
+                    source: 'C:\\FileRecv',
+                    destination: 'D:\\Apps\\QQ',
+                  },
+                  {
+                    key: 'pictures',
+                    group: 'pictures',
+                    app: 'Windows · Pictures',
+                    mode: 'copy',
+                    optional: true,
+                    status: 'ready',
+                    source: 'C:\\Pictures',
+                    destination: 'D:\\Pictures',
+                  },
                 ],
               };
+              if (window.noDrive) result.drives = [];
+              if (window.noReady) {
+                result.rows = [];
+                result.saved = rules;
+              }
+              if (window.broken)
+                result.last = { status: 'switching', batch: 'test', created: 1700000000, count: 1 };
               break;
             }
             case 'rules-downloads':
@@ -305,6 +341,12 @@ async function main() {
               };
               break;
             case 'apply':
+              if (window.rulePending && window.decline) {
+                window.rulePending = null;
+                window.decline = false;
+                setTimeout(() => window.deliver({ data: { cancelled: true } }), 10);
+                return;
+              }
               if (window.rulePending) {
                 window.savedRules = window.rulePending.rules;
                 window.lastRule = window.savedRules
@@ -398,12 +440,59 @@ async function main() {
     };
     const go = (key) => hit('page', key);
     const text = () => page.locator('main').innerText();
-    await page.waitForSelector('.disk');
-    assert.equal(await page.locator('.disk').count(), 2);
-    await page.locator('.storage-entry').click();
+    await page.waitForSelector('[data-storage-home]');
+    const primary = page.locator('main button.primary');
+    assert.equal(await primary.count(), 1);
+    assert.equal(await primary.innerText(), '一键优化');
+    assert.equal(await page.locator('#rail .nav, .disk, [data-action=goal]').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.requests.map((q) => q.op)), ['rules', 'ready']);
+    if (process.env.WSC_CAPTURE) await page.screenshot({ path: process.env.WSC_CAPTURE });
+    for (const width of [740, 960, 1220]) {
+      await page.setViewportSize({ width, height: 720 });
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth + 1,
+        ),
+        true,
+      );
+      assert((await primary.boundingBox()).y < 420);
+    }
+    await page.evaluate(() => {
+      window.decline = true;
+    });
+    await hit('rulesApply');
+    assert.deepEqual(
+      await page.evaluate(() => window.requests.filter((q) => q.op === 'preview').at(-1).keys),
+      ['downloads', 'pip'],
+    );
+    assert.equal(await page.locator('[data-action=rulesUndo]').count(), 0);
+    assert.equal(await page.locator('#modal[open]').count(), 0);
+    await page.evaluate(() => {
+      window.requests = [];
+    });
+    await hit('rulesFold', 'personal');
+    const qq = page.locator('[data-rule-app="qq-7"]');
+    assert.equal(await qq.isChecked(), false);
+    assert.equal(await page.locator('[data-rule-app=pictures]').isChecked(), false);
+    await qq.check();
+    await go('settings');
+    assert.equal(await page.locator('#settings, [data-action=schedule]').count(), 0);
+    await go('rules');
+    assert.equal(await qq.isChecked(), true);
+    await qq.uncheck();
+    await hit('rulesRefresh');
+    assert.equal(await qq.isChecked(), false);
+    await hit('rulesFold', 'auto');
     await page.waitForSelector('[data-rule-app=pip]');
     assert.equal(await page.locator('.rule-item img').count(), 0);
-    assert.equal(await page.locator('[data-rule-app]').count(), 2);
+    assert.equal(await page.locator('[data-rule-app]').count(), 4);
+    await hit('rulesEdit');
+    await page.fill('[data-rule=cache]', 'D:\\Discarded');
+    await hit('rulesImport');
+    assert.equal(await page.inputValue('[data-rule=cache]'), 'D:\\Imported');
+    await hit('rulesCancel');
+    assert.equal(await page.evaluate(() => storagePlan.rules.cache), 'D:\\Cache');
     await hit('rulesEdit');
     await page.fill('[data-rule=cache]', 'D:\\My Cache');
     await page.locator('[data-create=temp]').check();
@@ -428,6 +517,36 @@ async function main() {
     await page.waitForSelector('#modal[open]');
     assert.equal(await page.evaluate(() => window.requests.filter((x) => x.op === 'apply').length), 2);
     await hit('close');
+    await page.evaluate(() => {
+      window.broken = true;
+    });
+    await hit('rulesRefresh');
+    assert.equal(await page.locator('[data-action=rulesApply]').count(), 0);
+    assert.equal(await primary.getAttribute('data-action'), 'rulesUndo');
+    await page.evaluate(() => {
+      window.broken = false;
+      window.noDrive = true;
+    });
+    await go('settings');
+    await hit('tools');
+    await go('rules');
+    assert.match(await text(), /另一个本地磁盘/);
+    await page.evaluate(() => {
+      window.noDrive = false;
+      window.noReady = true;
+    });
+    await hit('rulesRefresh');
+    assert.equal(await page.locator('[data-action=rulesApply]').count(), 0);
+    await page.evaluate(() => {
+      window.noReady = false;
+    });
+    await go('settings');
+    await hit('tools');
+    assert.equal(await page.locator('#rail .nav').count(), 0);
+    await go('settings');
+    await hit('tools');
+    assert.equal(await page.locator('.disk').count(), 2);
+    await hit('page', 'rules');
     await go('home');
     await page.evaluate(() => {
       window.requests = [];
@@ -518,7 +637,17 @@ async function main() {
     assert.equal(await page.inputValue('[name="warn_free"]'), '15');
     for (const width of [740, 960, 1220]) {
       await page.setViewportSize({ width, height: 720 });
-      for (const k of ['home', 'rules', 'tree', 'move', 'dup', 'trend', 'recover', 'clean', 'settings']) {
+      for (const k of [
+        'home',
+        'rules',
+        'tree',
+        'move',
+        'dup',
+        'trend',
+        'recover',
+        'clean',
+        'settings',
+      ]) {
         await go(k);
         assert.equal(
           await page.evaluate(
@@ -544,7 +673,8 @@ async function main() {
       assert.equal(await page.locator('#progress').isVisible(), false);
       assert.equal(await handle.evaluate((el) => el.isConnected && el === document.activeElement), true);
     };
-    const getGoal = () => page.evaluate(() => window.requests.filter((r) => r.op === 'goal').at(-1).goal);
+    const getGoal = () =>
+      page.evaluate(() => window.requests.filter((r) => r.op === 'goal').at(-1).goal);
     await hit('goalSource', 'D:');
     assert.match(await page.locator('.free-label').innerText(), /D:/);
     assert.equal(await page.locator('.dial b').innerText(), '80%');
@@ -728,7 +858,7 @@ async function main() {
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log(
-      'PASS offline Edge: storage rules, batch apply/undo, 9 views, 3 viewport widths, goals, everyday review, explanations, uncertainty, undo preview, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
+      'PASS offline Edge: simple home, opt-in files, interruption, storage rules, batch apply/undo, 9 views, 3 viewport widths, goals, everyday review, explanations, uncertainty, undo preview, selection, measured results, staged recovery, navigation, preview, cancellation, preferences, escaping, no external requests',
     );
   } finally {
     await browser.close();

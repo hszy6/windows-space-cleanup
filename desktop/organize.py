@@ -16,6 +16,7 @@ import cleanup
 import locations
 import migration as mg
 import operations
+import personal
 import preferences
 import space
 import staging
@@ -33,6 +34,7 @@ ROOTS = {
     "creative": "Creative",
     "temp": "Temp",
     "backup": "Backup",
+    **{key: name for key, (name, _) in locations.MEDIA.items()},
 }
 ERRORS = (ValueError, OSError, subprocess.SubprocessError, RecursionError)
 MIB = 2**20
@@ -90,6 +92,10 @@ def suggest(drive):
 
 
 def validate(rules, cfg):
+    # Upgrade a Preview 6 rule set in memory. Its journal stays intact until confirmation.
+    if type(rules) is dict and set(rules) == set(ROOTS) - set(locations.MEDIA):
+        drive = local_path(rules["downloads"]).drive
+        rules = {**suggest(drive), **rules}
     require(type(rules) is dict and set(rules) == set(ROOTS), "目录规范不完整 / Incomplete rules")
     seen = []
     avoid = exclusions(cfg)
@@ -125,6 +131,9 @@ def validate(rules, cfg):
 
 
 def create(p):
+    if p == Path(p.anchor):
+        require(audit.plain(p), "Volume unavailable")
+        return
     if not plain_path(p):
         for folder in [*reversed(p.parents), p]:
             if not mg.present(folder):
@@ -141,7 +150,11 @@ def identity(p):
 
 
 def adapters(cfg):
-    return {b.key: b for b in locations.discover(exclusions(cfg))}
+    avoid = exclusions(cfg)
+    return {
+        b.key: b
+        for b in (*locations.discover(avoid), *personal.discover([*avoid, *cfg["projects"]]))
+    }
 
 
 def data_source(b, path, cfg):
@@ -177,7 +190,7 @@ def data_source(b, path, cfg):
         )
 
 
-def inspect_item(b, rules, cfg, processes):
+def inspect_item(b, rules, cfg, processes, custom=None):
     dest = Path(rules[b.group]) / b.leaf
     row = dict(
         key=b.key,
@@ -188,8 +201,14 @@ def inspect_item(b, rules, cfg, processes):
         source="",
         mode="setting",
         status="review",
+        optional=b.key in locations.MEDIA,
     )
     try:
+        if isinstance(b, personal.PersonalFolder):
+            if b.app in (custom if custom is not None else personal.overrides(exclusions(cfg))):
+                row.update(source=str(b.default), status="custom", optional=True)
+                return row
+            return personal.inspect(b, row, [*exclusions(cfg), *cfg["projects"]], processes)
         raw, _ = b.read()
         src = b.current(raw)
         require(not preferences.excluded(src, exclusions(cfg)), "Excluded source")
@@ -204,6 +223,18 @@ def inspect_item(b, rules, cfg, processes):
         if src.drive.upper() != source_drive() and src != dest:
             row["status"] = "elsewhere"
             return row
+        if b.key in locations.MEDIA:
+            require(
+                exists
+                and src == Path.home() / b.field
+                and not staging.project(src)
+                and not preferences.excluded(src, [*exclusions(cfg), *cfg["projects"]], True),
+                "Nonstandard media folder",
+            )
+            if plain_path(dest):
+                row["status"] = "conflict"
+                return row
+            row["mode"] = "copy"
         if b.file:
             require(not preferences.excluded(b.file, exclusions(cfg)), "Excluded settings")
         if b.leaf:
@@ -288,23 +319,31 @@ def survey(cfg, custom=None):
     result = dict(
         drives=drives, rules=rules, saved=db["rules"], last=last_record(db), rows=[], defaults=ROOTS
     )
+    system = source_drive()
+    result["system"] = dict(drive=system, free=shutil.disk_usage(system + "\\").free)
     if not rules:
         return result
     try:
         rules = validate(rules, cfg)
+        result["rules"] = rules
+        if custom is None and db["rules"]:
+            result["saved"] = rules
     except ERRORS:
         if custom is not None:
             raise
         result["invalid"] = True
         return result
+    result["existing"] = [key for key, value in rules.items() if mg.present(Path(value))]
     expected = {
         item["key"]: item["destination"] for batch in db["stack"] for item in batch["items"]
     }
     proc = {}
+    overrides = personal.overrides(exclusions(cfg))
     for b in adapters(cfg).values():
-        row = inspect_item(b, rules, cfg, proc)
+        row = inspect_item(b, rules, cfg, proc, overrides)
         row["drift"] = b.key in expected and row["status"] != "matched"
         result["rows"].append(row)
+    result["notes"] = personal.guidance(result["rows"], exclusions(cfg), overrides)
     result["startup"] = startup(cfg) if db["stack"] else None
     return result
 
@@ -431,7 +470,7 @@ def plan(q, cfg, db):
         )
         before, stamp = b.read()
         require(b.current(before) == src, "Source changed")
-        if b.leaf and item["mode"] == "copy":
+        if item["mode"] in ("copy", "link"):
             mg.volume(src)
             require(
                 os.stat(src.anchor).st_dev != os.stat(dst.anchor).st_dev,
@@ -446,8 +485,12 @@ def plan(q, cfg, db):
             bytes=0,
             files=0,
         )
-        if item["mode"] == "copy":
+        if item["mode"] in ("copy", "link"):
             files, total, required = snapshot(src)
+            if item["optional"]:
+                personal.verify_contents(files)
+            if item["mode"] == "link":
+                required *= 2
             item.update(
                 digest=mg.signature(files),
                 bytes=total,
@@ -459,6 +502,14 @@ def plan(q, cfg, db):
             item.update(picks=picks, bytes=sum(f["bytes"] for f in picks), files=len(picks))
             needed[dst.drive.upper()] += sum(f["required"] for f in picks)
         items.append(item)
+    for item in items:
+        if item["mode"] in ("copy", "link"):
+            for other in items:
+                if item is not other:
+                    require(
+                        not preferences.excluded(Path(item["source"]), [other["source"]], True),
+                        "来源目录重叠，请分别处理 / Overlapping sources",
+                    )
     enough(needed, cfg)
     create_keys = sorted(set(folders) | {item["group"] for item in items})
     return dict(
@@ -496,6 +547,9 @@ def copy_selected(f):
 
 def prepare(item):
     src, dest = Path(item["source"]), Path(item["destination"])
+    if item["mode"] == "link":
+        create(dest.parent)
+        return
     if item["mode"] == "copy":
         require(
             not mg.present(dest) and identity(src) == item["source_id"],
@@ -520,6 +574,7 @@ def check_undo(db, cfg):
     top = db["stack"][-1]
     bindings = adapters(cfg)
     steps = []
+    needed = Counter()
     for i in reversed(top["items"]):
         if not i.get("started"):
             continue
@@ -530,6 +585,21 @@ def check_undo(db, cfg):
             and i["after"] == b.value(Path(top["rules"][b.group]) / b.leaf),
             "Unknown setting",
         )
+        if isinstance(b, personal.PersonalFolder):
+            require(i["mode"] == "link" and i["source"] == i["before"], "Invalid migration")
+            dest = local_path(i["destination"])
+            require(
+                dest == Path(i["after"])
+                and dest.drive.upper() != source_drive()
+                and not preferences.excluded(dest, [*exclusions(cfg), *cfg["projects"]], True),
+                "Protected destination",
+            )
+            stamp = personal.recovery(b, i)
+            if stamp:
+                if stamp[3]:
+                    needed[b.default.drive.upper()] += stamp[3]
+                steps.append((b, i, stamp))
+            continue
         raw, stamp = b.read()
         if raw == i["before"]:
             continue
@@ -543,6 +613,8 @@ def check_undo(db, cfg):
             require(b.current(i["before"]) == src, "Invalid original location")
         require(not preferences.excluded(src, exclusions(cfg)), "Original protected")
         require(not preferences.protected(src), "Protected original")
+        if b.key in locations.MEDIA:
+            require(src == Path.home() / b.field and i["mode"] == "copy", "Invalid media origin")
         if i["mode"] == "copy":
             require(
                 plain_path(src) and mg.signature(snapshot(src)[0]) == i["digest"],
@@ -555,6 +627,7 @@ def check_undo(db, cfg):
             )
         b.idle()
         steps.append((b, i, stamp))
+    enough(needed, cfg)
     return steps
 
 
@@ -564,7 +637,13 @@ def restore(db, steps):
     operations.save(history_file(), db)
     for index, (binding, i, stamp) in enumerate(steps, 1):
         progress("restoring", index, len(steps), binding.app)
-        binding.write(i["after"], i["before"], stamp)
+        if isinstance(binding, personal.PersonalFolder):
+            i["restoring"] = True
+            i["restore_digest"] = stamp[1]
+            operations.save(history_file(), db)
+            personal.recovery(binding, i, stamp)
+        else:
+            binding.write(i["after"], i["before"], stamp)
     db["rules"] = top["previous"]
     db["stack"].pop()
     operations.save(history_file(), db)
@@ -580,7 +659,13 @@ def commit(plan, db, cfg):
     operations.save(history_file(), db)
     try:
         for key in batch["folders"]:
-            create(Path(batch["rules"][key]))
+            folder = Path(batch["rules"][key])
+            # The verified copy routine must create its own private, empty destination.
+            direct = any(
+                i["mode"] in ("copy", "link") and Path(i["destination"]) == folder
+                for i in batch["items"]
+            )
+            create(folder.parent if direct else folder)
         for index, i in enumerate(plan["items"], 1):
             progress("copying", index, batch["count"], i["app"])
             prepare(i)
@@ -588,6 +673,14 @@ def commit(plan, db, cfg):
         for index, i in enumerate(batch["items"], 1):
             progress("switching", index, batch["count"], i["app"])
             b = bindings[i["key"]]
+            if isinstance(b, personal.PersonalFolder):
+                require(
+                    b.app not in personal.overrides(exclusions(cfg)), "Messenger location changed"
+                )
+                i["started"] = True
+                operations.save(history_file(), db)
+                personal.switch(b, i, snapshot(b.default)[0])
+                continue
             if i["mode"] == "copy":
                 for p in (i["source"], i["destination"]):
                     require(
@@ -657,7 +750,13 @@ def operation(q, cfg, token):
     )
     if token is None:
         en = q.get("lang") == "en"
-        labels = [i["app"] + "   " + i["source" if undo else "destination"] for i in p["items"]]
+        labels = []
+        names = {"downloads": "Windows 下载", "pictures": "图片", "music": "音乐", "videos": "视频"}
+        for i in p["items"]:
+            label = i["app"] if en else names.get(i["key"], i["app"])
+            if i["mode"] == "link" and not undo:
+                label += "  ·  " + i["source"]
+            labels.append(label + "   " + i["source" if undo else "destination"])
         if not undo:
             labels.extend(
                 p["rules"][k] for k in p["folders"] if not any(i["group"] == k for i in p["items"])
@@ -670,12 +769,27 @@ def operation(q, cfg, token):
             )
         else:
             heading = (
-                "Save rules. Verified copy size " if en else "保存规范。计划校验并复制 "
+                "Data to copy " if en else "需复制的数据量 "
             ) + f"{p['bytes'] / MIB:,.2f} MiB"
             heading += (
-                "\nExisting files stay in place. Restart apps to check."
+                "\nOriginals retained. No immediate space reclaimed. Restart apps to check."
                 if en
                 else "。原件留在原盘，不会立即释放空间。需重启相关软件核对。"
+            )
+            heading += (
+                "\nSpace needed including backups " if en else "\n含备份预计需要 "
+            ) + f"{p['required'] / MIB:,.2f} MiB"
+        if not undo and any(i["mode"] == "link" for i in p["items"]):
+            heading += (
+                "\nLinked folders keep the original access path. A backup will also be created."
+                if en
+                else "\n接收文件夹或工作区会保留原访问路径，另建备份。"
+            )
+        if undo and any(i["mode"] == "link" for i in p["items"]):
+            heading = (
+                "Restore settings. Linked folders restore current data to the original path. Other new files remain at the new location."
+                if en
+                else "恢复原设置。联接目录的当前数据会恢复到原路径。其他新增文件保留在新位置。"
             )
         return dict(info, token=expected, summary=heading + "\n\n" + "\n".join(labels))
     require(expected == token, "预览后文件、设置或磁盘已变化，请重新预览 / Preview changed")

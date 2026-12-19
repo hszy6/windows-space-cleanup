@@ -156,3 +156,245 @@
     gap: 4px;
   }
 }
+/* The start screen has a single primary action and no tool rail. */
+.simple #rail {
+  inset: 0 0 auto;
+  padding: 0 4vw;
+  width: auto;
+  height: 66px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+}
+.compact-bar {
+  margin: auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.compact-bar .brand {
+  padding: 0;
+  font-size: 17px;
+}
+.compact-bar .brand svg {
+  width: 27px;
+}
+.compact-bar .actions {
+  gap: 3px;
+}
+.simple main {
+  margin: 66px 0 0;
+  height: calc(100vh - 66px);
+  padding: clamp(20px, 4vh, 48px) 5vw;
+}
+.simple .inner {
+  max-width: 920px;
+}
+.storage-home {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.storage-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  color: #f6fffd;
+  padding: clamp(24px, 3vw, 40px);
+  background: linear-gradient(108deg, #103c38, #0c5a51 70%, #0a6558);
+  border-radius: 20px;
+}
+.storage-hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: -100%;
+  right: -13%;
+  width: 55%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    transparent 70%,
+    #40ac9325 70% 83%,
+    transparent 83% 88%,
+    #5cdab719 88%
+  );
+}
+.space-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: #c0e9de;
+  font-size: 13px;
+}
+.space-line span + span {
+  border-left: 1px solid #80bfaf80;
+  padding-left: 12px;
+}
+.storage-hero h1 {
+  margin: 16px 0 6px;
+  font-size: clamp(24px, 2.6vw, 33px);
+  letter-spacing: 0;
+  font-weight: 630;
+  line-height: 1.35;
+}
+.storage-hero p {
+  font-size: 14px;
+  color: #d0e9e2;
+}
+.hero-action {
+  display: grid;
+  gap: 9px;
+  text-align: center;
+  flex: none;
+  padding-top: 20px;
+}
+.hero-action button.primary {
+  background: #aff6d7;
+  color: #073f35;
+  border-radius: 13px;
+  font-size: 17px;
+  padding: 13px 34px;
+  box-shadow: 0 5px 16px #082e3422;
+  border: 0;
+}
+.hero-action button.primary:hover {
+  color: #083a32;
+  background: #d8fff1;
+}
+.hero-action small {
+  color: #ceebe5;
+}
+.plan-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 1px 0;
+}
+.plan-title .actions {
+  gap: 5px;
+}
+.plan-title h2 {
+  font-size: 18px;
+}
+.plan-list {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 0 24px;
+  background: var(--card);
+}
+.plan-list:empty {
+  display: none;
+}
+.storage-section + .storage-section {
+  border-top: 1px solid var(--line);
+}
+.fold-title {
+  display: flex;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  gap: 16px;
+  min-height: 82px;
+  width: 100%;
+  padding: 15px 0;
+}
+.fold-title > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fold-title strong {
+  font-weight: 600;
+  font-size: 15px;
+}
+.fold-title small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  margin-top: 3px;
+}
+.fold-title > b {
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 500;
+}
+.fold-title > svg {
+  color: var(--sub);
+}
+.section-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  color: var(--ink);
+  background: var(--tint);
+}
+.fold-title[data-value='busy'] .section-icon {
+  background: var(--warm);
+  color: var(--amber);
+}
+.fold-title[data-value='manual'] .section-icon,
+.fold-title[data-value='done'] .section-icon {
+  background: var(--bg);
+  color: var(--sub);
+}
+button.fold-title:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
+}
+.location-note,
+.make-list {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.consent-note {
+  padding-bottom: 14px;
+}
+.rule-item .rule-state button {
+  padding: 4px 0;
+}
+.storage-home .path {
+  white-space: normal;
+  word-break: break-all;
+}
+@media (max-width: 780px) {
+  .simple main {
+    padding: 18px;
+  }
+  .storage-hero {
+    padding: 22px;
+  }
+  .hero-action button.primary {
+    padding: 12px 22px;
+  }
+  .plan-list {
+    padding: 0 17px;
+  }
+  .space-line {
+    gap: 6px;
+  }
+}
+@media (max-width: 630px) {
+  .storage-hero {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .hero-action {
+    padding-top: 0;
+  }
+  .plan-title {
+    flex-wrap: wrap;
+  }
+}

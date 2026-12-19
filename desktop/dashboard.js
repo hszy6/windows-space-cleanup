@@ -1,0 +1,340 @@
+'use strict';
+function storageName(r) {
+  if (r.key === 'downloads') return t('Windows 下载', 'Windows Downloads');
+  if (['pictures', 'videos', 'music'].includes(r.key)) return t('我的', 'My ') + ruleLabels()[r.key];
+  if (r.group === 'apps') return esc(r.app) + t('接收的文件', ' attachments');
+  if (r.key === 'codex-work') return t('Codex 日常工作区', 'Codex workspace');
+  return esc(r.app.replace(' · Default', '').replace(' · Profile ', t(' · 用户 ', ' · Profile ')));
+}
+function storageTask(r) {
+  if (r.status !== 'ready') return esc(ruleStatus(r) || t('请手动核对', 'Check manually'));
+  if (r.mode === 'link')
+    return t('复制并备份，仍可用原路径打开', 'Copy and back up. Keep original path working.');
+  if (r.mode === 'copy')
+    return t('复制现有文件，以后也存到这里', 'Copy existing files and redirect future saves');
+  if (r.group === 'projects') return t('只改新项目的位置', 'Set the folder for new projects');
+  return t('只改以后保存的位置', 'Change future saves only');
+}
+function storageRow(p, r) {
+  const ready = r.status === 'ready';
+  const select = ready
+    ? `<input type="checkbox" data-rule-app="${esc(r.key)}" aria-label="${storageName(r)}" ${p.selected.has(r.key) ? 'checked' : ''}>`
+    : icon(['matched', 'elsewhere'].includes(r.status) ? 'check' : 'info', 17);
+  const pick =
+    ready && r.key === 'downloads'
+      ? btn(
+          'rulesFiles',
+          p.picks.length
+            ? t('另复制 ', 'Copy ') + p.picks.length + t(' 个旧文件', ' files')
+            : t('选择旧文件', 'Choose files'),
+          '',
+          'text',
+        )
+      : '';
+  return `<div class="rule-item"><label>${select}<span><strong>${storageName(r)}</strong>${r.drift ? '<small>' + t('保存位置已变化', 'Location changed') + '</small>' : ''}</span></label>
+    <div class="rule-location">${r.source ? pathText(r.source) : ''}${ready ? '<b>' + t('改到　', 'To  ') + esc(r.destination) + '</b>' : ''}</div>
+    <div class="rule-state">${storageTask(r)}${pick}</div></div>`;
+}
+function fold(p, key, glyph, label, subtitle, content, count = '') {
+  const show = p.expanded.has(key);
+  return `<section class="storage-section"><button class="fold-title" aria-expanded="${show}" aria-controls="part-${key}" data-action="rulesFold" data-value="${key}">
+    <span class="section-icon">${icon(glyph, 21)}</span><span><strong>${esc(label)}</strong><small>${esc(subtitle)}</small></span>
+    ${count ? '<b>' + esc(count) + '</b>' : ''}${icon(show ? 'up' : 'down', 17)}</button>
+    <div id="part-${key}" ${show ? '' : 'hidden'}>${content}</div></section>`;
+}
+function driveLabel(path) {
+  return path.slice(0, 1).toUpperCase() + t(' 盘', ':');
+}
+function storageBanner(p, selected, blocked) {
+  const creating = [...p.make];
+  const drives = [
+    ...new Set(
+      [...selected.map((r) => r.destination), ...creating.map((k) => p.rules[k])].map(driveLabel),
+    ),
+  ];
+  const target = drives.length === 1 ? drives[0] : t('其他盘', 'data drives');
+  const count = selected.length;
+  const unchanged = JSON.stringify(p.saved) === JSON.stringify(p.rules);
+  const custom = p.explicit && !unchanged;
+  const busy = [
+    ...new Set(
+      p.rows
+        .filter((r) => r.status === 'busy')
+        .map((r) => (r.key === 'npm' ? 'Node.js' : r.app.split(' · ')[0])),
+    ),
+  ];
+  const done = p.rows.filter((r) => ['matched', 'elsewhere'].includes(r.status));
+  const placed = [...new Set(done.map((r) => driveLabel(r.source)))];
+  const dataDrive = placed.length === 1 ? placed[0] : t('数据盘', 'data drives');
+  const available = p.rows.some((r) => r.status === 'ready' && r.optional);
+  const title = blocked
+    ? t('上次优化未完成', 'Last change interrupted')
+    : count
+      ? t('让新文件优先存到 ', 'Save new files on ') + target
+      : creating.length
+        ? t('在 ', 'Set up folders on ') + target + t(' 准备常用文件夹', '')
+        : custom
+          ? t('保存你的文件夹设置', 'Save your folders')
+          : p.rows.some((r) => r.status === 'ready' && !r.optional)
+            ? t('还没有选择要调整的项目', 'Nothing selected')
+            : done.length
+              ? num(done.length) + t(' 个位置已在 ', ' locations on ') + dataDrive
+              : busy.length
+                ? t('退出相关软件后再检查', 'Close open apps and check again')
+                : t('目前没有需要自动调整的项目', 'No automatic changes needed');
+  const text = blocked
+    ? t(
+        '请先撤销未完成的操作，原件和副本都会保留。',
+        'Undo the interrupted batch first. Copies are retained.',
+      )
+    : count
+      ? t('已选 ', 'Selected ') +
+        num(count) +
+        t(' 项。保留原件，本次不腾出空间。', ' settings. Originals stay. No space is freed now.')
+      : creating.length
+        ? t('只创建文件夹，不移动已有文件。', 'Only creates folders. Existing files stay in place.')
+        : custom
+          ? t('只保存位置，不更改软件设置。', 'Save locations without redirecting apps.')
+          : busy.length
+            ? busy.slice(0, 3).join('、') +
+              t(' 正在运行，已跳过。退出后可重新检查。', ' in use. Close and recheck.')
+            : available
+              ? t(
+                  '如需搬家，请在下方选择个人文件夹。',
+                  'Choose personal folders below to relocate them.',
+                )
+              : t('本次检查未修改任何文件。', 'No files were changed.');
+  const action = blocked
+    ? btn('rulesUndo', t('撤销上次操作', 'Undo last change'), 'recover', 'primary')
+    : count || creating.length || custom
+      ? btn(
+          'rulesApply',
+          count
+            ? t('一键优化', 'Optimize')
+            : creating.length
+              ? t('创建文件夹', 'Create folders')
+              : t('保存位置', 'Save locations'),
+          '',
+          'primary',
+        )
+      : btn('rulesRefresh', t('重新检查', 'Check again'), 'refresh', 'primary');
+  const capacity = [p.system, ...p.drives]
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((v) => '<span>' + driveLabel(v.drive) + t(' 可用 ', ' free ') + size(v.free) + '</span>')
+    .join('');
+  return `<section class="storage-hero"><div><div class="space-line">${icon('disk', 17)}${capacity}</div>
+    <h1>${esc(title)}</h1><p>${esc(text)}</p></div>
+    <div class="hero-action">${action}${!blocked && (count || creating.length || custom) ? '<small>' + t('确认后才会执行', 'Confirmation required') + '</small>' : ''}</div></section>`;
+}
+function ruleView() {
+  const p = storagePlan;
+  const retry = btn('rulesRefresh', t('重新检查', 'Recheck'), 'refresh', 'ghost');
+  const edit = btn('rulesEdit', t('更改位置', 'Change folders'), 'folder', 'ghost');
+  if (!p) return panel(row('<h2>' + t('检查本机的保存位置', 'Check save locations') + '</h2>', retry));
+  const last = p.last,
+    blocked = last && last.status !== 'applied';
+  const undo = last
+    ? panel(
+        row(
+          '<div><h3>' +
+            (blocked ? t('上次操作未完成', 'Interrupted batch') : t('上次优化', 'Last change')) +
+            '</h3><p>' +
+            esc(new Date(last.created * 1000).toLocaleString()) +
+            ' · ' +
+            num(last.count) +
+            t(' 项', ' settings') +
+            '</p></div>',
+          btn('rulesUndo', t('撤销上次操作', 'Undo last change'), 'recover', 'small'),
+        ),
+      )
+    : '';
+  const wrap = (html) => '<div class="storage-home" data-storage-home>' + html + '</div>';
+  if (!p.drives.length)
+    return wrap(
+      undo +
+        panel(
+          row(
+            '<div><h2>' +
+              t('需要另一个本地磁盘', 'Another local drive is needed') +
+              '</h2><p>' +
+              t(
+                '没有找到可用的 NTFS 数据盘，所有文件保持原位。',
+                'No NTFS data drive found. No files changed.',
+              ) +
+              '</p></div>',
+            retry,
+          ),
+        ),
+    );
+  if (p.edit) return wrap(panel(ruleEditor(p)));
+  if (p.invalid)
+    return wrap(
+      undo +
+        panel(
+          row(note(t('已保存的位置不可用，请重新选择。', 'Saved folders are unavailable.'), true), edit),
+        ),
+    );
+  const ready = p.rows.filter((r) => r.status === 'ready');
+  const selected = ready.filter((r) => p.selected.has(r.key));
+  const personal = ready.filter((r) => r.optional);
+  const automatic = ready.filter((r) => !r.optional);
+  const busy = p.rows.filter((r) => r.status === 'busy');
+  const skipped = p.rows.filter((r) => !['ready', 'busy', 'matched', 'elsewhere'].includes(r.status));
+  const done = p.rows.filter((r) => ['matched', 'elsewhere'].includes(r.status));
+  const list = (rows) => rows.map((r) => storageRow(p, r)).join('');
+  const names = (rows) =>
+    [
+      ...new Set(
+        rows.map((r) => {
+          const app = r.app.split(' · ')[0];
+          if (r.key === 'downloads') return t('Windows 下载', 'Windows Downloads');
+          if (r.group === 'apps') return app + t(' 接收文件', ' attachments');
+          if (['pictures', 'music', 'videos'].includes(r.key)) return ruleLabels()[r.key];
+          if (r.group === 'cache') return app + t(' 缓存', ' cache');
+          if (r.group === 'models') return app + t(' 模型', ' models');
+          if (r.group === 'downloads') return app + t(' 下载', ' downloads');
+          if (r.group === 'projects') return app + t(' 新项目', ' projects');
+          return app;
+        }),
+      ),
+    ].join(t('、', ', '));
+  const chosen = (rows) =>
+    t('已选 ', 'Selected ') + num(rows.filter((r) => p.selected.has(r.key)).length) + t(' 项', '');
+  const make = [...p.make].map((k) => p.rules[k]);
+  const setup = make.length
+    ? '<div class="make-list">' +
+      t('同时准备文件夹', 'Also prepare folders') +
+      make.map(pathText).join('') +
+      '</div>'
+    : '';
+  const notes = (p.notes || [])
+    .map(
+      (n) =>
+        '<div class="location-note"><strong>' +
+        esc(n.app) +
+        '</strong>' +
+        pathText(n.path) +
+        '<p>' +
+        (n.kind === 'account'
+          ? t(
+              '保留账号和会话目录，仅处理可核实的工作区。',
+              'Account data stays in place. Only verified workspaces are eligible.',
+            )
+          : t(
+              '请在软件设置中核对文件存储位置。使用软件自带的迁移功能后，再点重新检查。',
+              'Check File storage in the app. Use its migration tool and then recheck.',
+            )) +
+        '</p></div>',
+    )
+    .join('');
+  return wrap(
+    storageBanner(p, selected, blocked) +
+      (!blocked
+        ? '<div class="plan-title"><h2>' +
+          t('本次安排', 'Plan') +
+          '</h2><div class="actions">' +
+          edit +
+          (selected.length ||
+          p.make.size ||
+          (p.explicit && JSON.stringify(p.saved) !== JSON.stringify(p.rules))
+            ? retry
+            : '') +
+          '</div></div>'
+        : '') +
+      (p.startup?.changed
+        ? note(
+            t(
+              '部分保存位置已变化，请核对后再应用。',
+              'Some saved locations changed. Review before applying.',
+            ),
+            true,
+          )
+        : '') +
+      (!blocked
+        ? '<div class="plan-list">' +
+          (automatic.length || make.length
+            ? fold(
+                p,
+                'auto',
+                'check',
+                automatic.length
+                  ? t('自动调整保存位置', 'Automatic changes')
+                  : t('准备常用文件夹', 'Prepare folders'),
+                [
+                  names(automatic),
+                  make.length
+                    ? t('准备文件夹 · ', 'Prepare folders · ') +
+                      [...p.make].map((k) => ruleLabels()[k]).join(t('、', ', '))
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join('　'),
+                list(automatic) + setup,
+                automatic.length ? chosen(automatic) : '',
+              )
+            : '') +
+          (personal.length
+            ? fold(
+                p,
+                'personal',
+                'shield',
+                personal.some((r) => p.selected.has(r.key))
+                  ? t('已选个人文件夹', 'Selected personal folders')
+                  : t('个人文件，默认不动', 'Personal files · opt in'),
+                names(personal),
+                '<p class="consent-note">' +
+                  t(
+                    '勾选后会复制整个文件夹，原件保留。聊天只处理接收的文件，不改聊天记录。',
+                    'Checked folders are copied in full. Chat history stays in place.',
+                  ) +
+                  '</p>' +
+                  list(personal),
+                chosen(personal),
+              )
+            : '') +
+          (busy.length
+            ? fold(
+                p,
+                'busy',
+                'moon',
+                t('使用中，已跳过', 'In use · skipped'),
+                t('退出后重新检查 · ', 'Close and recheck · ') + names(busy),
+                list(busy),
+                num(busy.length),
+              )
+            : '') +
+          (skipped.length || notes
+            ? fold(
+                p,
+                'manual',
+                'info',
+                t('保持原位', 'Left in place'),
+                [
+                  names(skipped),
+                  ...(p.notes || []).map(
+                    (n) =>
+                      n.app + (n.kind === 'account' ? t(' 账号与会话', ' account and sessions') : ''),
+                  ),
+                ]
+                  .filter(Boolean)
+                  .join('、'),
+                list(skipped) + notes,
+              )
+            : '') +
+          (done.length
+            ? fold(
+                p,
+                'done',
+                'disk',
+                t('已在合适的位置', 'Already set up'),
+                names(done),
+                list(done),
+                num(done.length),
+              )
+            : '') +
+          '</div>' +
+          undo
+        : ''),
+  );
+}

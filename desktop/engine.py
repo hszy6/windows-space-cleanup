@@ -133,7 +133,11 @@ def handle(q, *, token=None, output=None):
     cfg = preferences.load()
     exclude = [*cfg["exclude"], cfg["quarantine_dir"], str(operations.home())]
     if op == "rules":
-        return organize.survey(cfg, q.get("rules"))
+        result = organize.survey(cfg, q.get("rules"))
+        result["appearance"] = appearance(
+            operations.read(operations.home() / APPEARANCE, {"theme": "light", "language": "zh"})
+        )
+        return result
     if op == "rules-downloads":
         return organize.downloads(cfg)
     if op in ("rules-export", "rules-import"):

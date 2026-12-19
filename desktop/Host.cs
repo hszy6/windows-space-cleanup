@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Obj = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Desktop")]
-[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
 
 sealed class Desktop : Form {
     static readonly string Home = AppDomain.CurrentDomain.BaseDirectory;
@@ -155,7 +155,7 @@ sealed class Desktop : Form {
         var verb = Field(request,"verb");
         var label = Verbs[verb].ToString();
         if (verb=="apply-rules" || verb=="undo-rules")
-            return label+"\n\n"+Field(result,"summary")+"\n\n"+
+            return (verb == "apply-rules" ? T("确认优化存储", "Optimize storage") : T("确认撤销", "Undo changes"))+"\n\n"+Field(result,"summary")+"\n\n"+
                 T("仅改变上述设置及目录，保留原件。确认继续吗？","Keep all originals. Continue with the listed changes?");
         if (Field(result,"action")=="stage")
             label = T("跨盘暂存选中的下载文件。校验后会移除原件，暂存区可能是唯一副本。",
@@ -193,7 +193,7 @@ sealed class Desktop : Form {
             if (test && !busy) {
                 try {
                     await Task.Delay(350);
-                    if (await Web.ExecuteScriptAsync("document.querySelectorAll('.disk').length>0 && !document.querySelector('dialog[open]')") != "true")
+                    if (await Web.ExecuteScriptAsync("!!document.querySelector('[data-storage-home]') && !document.querySelector('[data-value=clean]') && !document.querySelector('dialog[open]')") != "true")
                         throw new InvalidOperationException();
                     if (capture) {
                         using (var stream = new FileStream(Path.Combine(Home,"overview.png"),FileMode.CreateNew))
@@ -205,7 +205,7 @@ sealed class Desktop : Form {
             }
             return;
         }
-        if (busy || (test && op != "overview")) return;
+        if (busy || (test && op != "rules")) return;
         busy = true;
         cancelled = false;
         en = Field(q,"lang") == "en";

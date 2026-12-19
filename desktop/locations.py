@@ -22,6 +22,11 @@ import staging
 from migration import require
 
 ENV_KEY = "Environment"
+MEDIA = {
+    "pictures": ("Pictures", "33E28130-4E1E-4676-835A-98395C3BC3BB"),
+    "music": ("Music", "4BD8D571-6D19-48D3-BE97-422220080E43"),
+    "videos": ("Videos", "18989B1D-99B5-455B-841C-AB7C74E4DDFC"),
+}
 BROWSERS = {
     "chrome": ("Chrome", "Google/Chrome", r"Software\Policies\Google\Chrome", "chrome.exe"),
     "edge": ("Edge", "Microsoft/Edge", r"Software\Policies\Microsoft\Edge", "msedge.exe"),
@@ -95,14 +100,32 @@ def broadcast():
     )
 
 
-def set_downloads(path):
-    uid = (ctypes.c_byte * 16).from_buffer_copy(
-        uuid.UUID("374de290-123f-4565-9164-39c4925e467b").bytes_le
-    )
+def known_folder(key):
+    uid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(MEDIA[key][1]).bytes_le)
+    result = ctypes.c_wchar_p()
+    try:
+        require(
+            ctypes.windll.shell32.SHGetKnownFolderPath(
+                ctypes.byref(uid), 0, None, ctypes.byref(result)
+            )
+            == 0,
+            "Windows folder unavailable",
+        )
+        return local_path(result.value)
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(result)
+
+
+def set_known_folder(guid, path):
+    uid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(guid).bytes_le)
     require(
         ctypes.windll.shell32.SHSetKnownFolderPath(ctypes.byref(uid), 0, None, str(path)) == 0,
-        "Windows rejected the download location",
+        "Windows rejected the folder location",
     )
+
+
+def set_downloads(path):
+    set_known_folder("374de290-123f-4565-9164-39c4925e467b", path)
 
 
 def plain_path(p):
@@ -224,6 +247,8 @@ class Binding:
             return [data.get("download", {}).get("default_directory"), "download" in data], stamp
         if self.key == "downloads":
             return str(staging.downloads()), None
+        if self.key in MEDIA:
+            return str(known_folder(self.key)), None
         val = reg_value(winreg.HKEY_CURRENT_USER, ENV_KEY, self.field)
         require(
             val is None or val[1] in (winreg.REG_SZ, winreg.REG_EXPAND_SZ),
@@ -234,14 +259,14 @@ class Binding:
     def value(self, path):
         if self.file:
             return str(path).replace("\\", "/") if self.group == "projects" else [str(path), True]
-        if self.key == "downloads":
+        if self.key == "downloads" or self.key in MEDIA:
             return str(path)
         return [str(path), winreg.REG_SZ]
 
     def current(self, raw):
         if self.group == "projects":
             return local_path(raw.replace("$USER_HOME$", str(Path.home())))
-        if self.key == "downloads":
+        if self.key == "downloads" or self.key in MEDIA:
             return local_path(raw)
         if self.file:
             return local_path(raw[0]) if raw[0] else staging.downloads()
@@ -275,6 +300,8 @@ class Binding:
             replace_config(self.file, stamp, result)
         elif self.key == "downloads":
             set_downloads(local_path(after))
+        elif self.key in MEDIA:
+            set_known_folder(MEDIA[self.key][1], local_path(after))
         else:
             persist_env(self.field, after)
         require(self.read()[0] == after, "Settings readback failed")
@@ -285,6 +312,8 @@ def discover(exclude):
     local = Path(os.environ["LOCALAPPDATA"])
     roaming = Path(os.environ["APPDATA"])
     yield Binding("downloads", "Windows", "downloads", "Downloads")
+    for key, (name, _) in MEDIA.items():
+        yield Binding(key, "Windows · " + name, key, name)
     for key, (name, env, base, leaf, processes) in TOOLS.items():
         path = home / base[2:] if base.startswith("~/") else local / base
         if key == "hf" and os.getenv("HF_HOME"):

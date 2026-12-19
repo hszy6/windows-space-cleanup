@@ -30,9 +30,54 @@ def setting(key, name, fallback):
         return fallback
 
 
-def locations(exclude=()):
+def chat_locations(exclude=()):
+    """Read optional messenger path hints without scanning other applications."""
     from preferences import excluded
 
+    paths = {}
+    roaming = Path(os.environ["APPDATA"])
+    config = roaming / "Tencent/xwechat/config"
+    try:
+        if not excluded(config, exclude) and plain(config):
+            for i, ini in enumerate(config.glob("*.ini")):
+                if excluded(ini, exclude) or not plain(ini) or ini.stat().st_size > 2048:
+                    continue
+                try:
+                    base = Path(ini.read_text(encoding="utf-8-sig").strip())
+                    if base.is_absolute() and len(base.drive) == 2 and ".." not in base.parts:
+                        data = (
+                            base if base.name.lower() == "xwechat_files" else base / "xwechat_files"
+                        )
+                        if data not in paths.values():
+                            paths[f"Weixin-config-{i}"] = data
+                except (OSError, ValueError):
+                    continue
+    except OSError:
+        pass
+    # QQ NT may override the default Documents location.
+    public = Path(os.getenv("PUBLIC", "")) / "Documents/Tencent/QQ/UserDataInfo.ini"
+    try:
+        if not excluded(public, exclude) and plain(public) and public.stat().st_size < 16384:
+            raw = public.read_bytes()
+            for codec in ("utf-8-sig", "mbcs", "utf-16"):
+                try:
+                    text = raw.decode(codec)
+                except UnicodeError:
+                    continue
+                for line in text.splitlines():
+                    key, _, value = line.partition("=")
+                    if key.strip().lower() == "userdatasavepath" and value:
+                        candidate = Path(os.path.expandvars(value.strip()))
+                        if candidate.is_absolute() and candidate != Path(candidate.anchor):
+                            paths["QQ-config"] = candidate
+                if "QQ-config" in paths:
+                    break
+    except (OSError, ValueError):
+        pass
+    return paths
+
+
+def locations(exclude=()):
     home = Path.home()
     local = Path(os.environ["LOCALAPPDATA"])
     roaming = Path(os.environ["APPDATA"])
@@ -62,24 +107,9 @@ def locations(exclude=()):
         "HF": Path(os.getenv("HF_HOME", home / ".cache/huggingface")),
         "Torch": Path(os.getenv("TORCH_HOME", home / ".cache/torch")),
     }
-    config = roaming / "Tencent/xwechat/config"
-    try:
-        if not excluded(config, exclude) and plain(config):
-            for i, ini in enumerate(config.glob("*.ini")):
-                if excluded(ini, exclude) or not plain(ini) or ini.stat().st_size > 2048:
-                    continue
-                try:
-                    base = Path(ini.read_text(encoding="utf-8-sig").strip())
-                    if base.is_absolute() and len(base.drive) == 2 and ".." not in base.parts:
-                        data = (
-                            base if base.name.lower() == "xwechat_files" else base / "xwechat_files"
-                        )
-                        if data not in paths.values():
-                            paths[f"Weixin-config-{i}"] = data
-                except (OSError, ValueError):
-                    continue
-    except OSError:
-        pass
+    for key, candidate in chat_locations(exclude).items():
+        if key == "QQ-config" or candidate not in paths.values():
+            paths[key] = candidate
     try:
         with winreg.OpenKey(
             winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss"
@@ -101,26 +131,6 @@ def locations(exclude=()):
             paths[key + "-registry"] = configured
     paths.update(extra_locations(exclude))
     paths.update(discover(home, local, roaming, exclude))
-    # QQ NT may override the default Documents location.
-    public = Path(os.getenv("PUBLIC", "")) / "Documents/Tencent/QQ/UserDataInfo.ini"
-    try:
-        if not excluded(public, exclude) and plain(public) and public.stat().st_size < 16384:
-            raw = public.read_bytes()
-            for codec in ("utf-8-sig", "mbcs", "utf-16"):
-                try:
-                    text = raw.decode(codec)
-                except UnicodeError:
-                    continue
-                for line in text.splitlines():
-                    key, _, value = line.partition("=")
-                    if key.strip().lower() == "userdatasavepath" and value:
-                        candidate = Path(os.path.expandvars(value.strip()))
-                        if candidate.is_absolute() and candidate != Path(candidate.anchor):
-                            paths["QQ-config"] = candidate
-                if "QQ-config" in paths:
-                    break
-    except (OSError, ValueError):
-        pass
     return paths
 
 

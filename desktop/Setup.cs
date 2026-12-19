@@ -10,10 +10,10 @@ using System.Security.Principal;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Windows Space Cleanup Setup")]
-[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
 
 sealed class Setup : Form {
-    const string Product = "WindowsSpaceCleanup";
+    const string Product = "WindowsSpaceCleanup-Preview7";
     const string Digest = "ARCHIVE_DIGEST";
     const string Exe = "SpaceCleanup.exe";
     readonly TextBox dest = new TextBox();
@@ -99,7 +99,7 @@ sealed class Setup : Form {
     static void MakeShortcut(string path) {
         var folder = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (String.IsNullOrEmpty(folder)) throw new IOException("未找到桌面目录。");
-        string name = Path.Combine(folder, "空间助手.lnk");
+        string name = Path.Combine(folder, "空间助手 Preview 7.lnk");
         if (File.Exists(name)) throw new IOException("现有快捷方式已保留。");
         string fresh = Path.Combine(folder, ".wsc-" + Guid.NewGuid().ToString("N") + ".lnk");
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
@@ -123,7 +123,7 @@ sealed class Setup : Form {
         BackColor=Color.White;
         var header = new Label { Text="安装空间助手", Font=new Font(Font.FontFamily,18,FontStyle.Bold) };
         header.SetBounds(28,24,510,44);
-        detail.Text="Windows Space Cleanup   /   桌面预览版 6   ·   x64";
+        detail.Text="Windows Space Cleanup   /   桌面预览版 7   ·   x64";
         detail.SetBounds(30,70,520,28);
         detail.ForeColor=Color.FromArgb(80,100,128);
         var label = new Label {Text="程序目录（请选择尚未创建的文件夹）"};

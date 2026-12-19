@@ -4,9 +4,9 @@
 
 Investigate Windows disk usage, compare snapshots, and review cleanup candidates in a local, interactive report. Use it as a Codex skill or a command-line tool. The main branch supports English and Chinese reports. This preview has no open-source license.
 
-## Desktop Preview 6
+## Desktop Preview 7
 
-Choose **Optimize storage** to review supported project, download, cache and model locations. One native confirmation applies the chosen batch. Originals stay in place. Download files are opt-in. The app checks managed settings at startup and can restore prior settings without deleting new files. See [desktop notes](desktop/README.md) for compatibility and build instructions. The desktop app ships separately from the Skill.
+Open the app to review storage locations. **Optimize** applies selected changes after one confirmation. Media folders, supported WeChat, QQ and WeCom attachment folders, and the Codex workspace are opt-in. Originals are retained, so no immediate space is reclaimed. Other tools are available for the session in Settings. See [desktop notes](desktop/README.md) for limits and rollback instructions.
 
 ## Everyday review
 
@@ -14,7 +14,7 @@ Ask Codex to help clean up C: or run `python -B scripts/space.py checkup`. One r
 
 ## Recoverable goals
 
-Ask Codex to free **another** 20 GB on C: using D: while leaving WeChat alone, or to reach **60 GiB free in total**. Desktop Preview 6 has offline controls using the same planner. For a read-only estimate run `python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat` or use `--final 60GiB` instead of `--extra 20GB`.
+Ask Codex to free **another** 20 GB on C: using D: while leaving WeChat alone, or to reach **60 GiB free in total**. Desktop Preview 7 has offline controls using the same planner. For a read-only estimate run `python -B scripts/space.py goal --extra 20GB --destination-drive D: --protect wechat` or use `--final 60GiB` instead of `--extra 20GB`.
 
 Only individually selected Downloads can be staged on a different local NTFS volume. Verify the file list before confirming. The verified copy can become the only copy. Keep the storage folder and local recovery index. Use `holds` and preview `unstage BATCH` to restore without overwriting conflicts. No automatic purge. See the [goal guide in Chinese](references/goals.md).
 

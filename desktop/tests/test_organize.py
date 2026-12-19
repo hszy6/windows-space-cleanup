@@ -41,12 +41,24 @@ class StorageRules(unittest.TestCase):
         for folder in (self.download, self.local, self.roaming):
             folder.mkdir(parents=True)
         self.fixture(patch.object(Path, "home", return_value=self.home))
+        self.docs = self.home / "Documents"
+        self.fixture(patch.object(rules.personal, "documents", return_value=self.docs))
+        self.media = {key: self.home / name for key, (name, _) in loc.MEDIA.items()}
+        self.fixture(patch.object(loc, "known_folder", side_effect=self.media.__getitem__))
+
+        def redirect(guid, path):
+            key = next(k for k, (_, uid) in loc.MEDIA.items() if uid == guid)
+            self.media[key] = path
+
+        self.fixture(patch.object(loc, "set_known_folder", side_effect=redirect))
         self.fixture(
             patch.dict(os.environ, LOCALAPPDATA=str(self.local), APPDATA=str(self.roaming))
         )
         for _, env, *_ in loc.TOOLS.values():
             os.environ.pop(env, None)
         os.environ.pop("HF_HOME", None)
+        os.environ.pop("CODEX_HOME", None)
+        os.environ["PUBLIC"] = str(self.home / "Public")
         self.key = "Software\\SpaceTests-" + uuid.uuid4().hex
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, self.key):
             pass
@@ -96,6 +108,8 @@ class StorageRules(unittest.TestCase):
         return {i["key"]: i for i in engine.handle(dict(op="rules", rules=self.rules))["rows"]}
 
     def test_real_copy_registry_profiles_projects_and_undo(self):
+        for folder in self.media.values():
+            folder.mkdir()
         file = self.make(self.pip / "nested/map", "应用缓存")
         self.make(Path(str(file) + ":extra"), "meta")
         self.make(self.home / ".ollama/models/test.model", "model")
@@ -132,7 +146,9 @@ class StorageRules(unittest.TestCase):
             (self.target / "Cache/pip/nested/map:extra").read_text(encoding="utf8"), "meta"
         )
         self.assertIn("Projects", self.xml.read_text(encoding="utf8"))
-        self.assertTrue(all(r["status"] == "matched" for r in self.survey().values()))
+        self.assertTrue(
+            all(r["status"] == "matched" for r in self.survey().values() if not r["optional"])
+        )
         profile = json.loads(self.profile.read_text(encoding="utf8"))
         profile["after"] = 42
         self.make(self.profile, json.dumps(profile))
@@ -348,6 +364,188 @@ class StorageRules(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expired"):
             engine.handle(self.q, token="1.invalid")
 
+    def test_media_copy_and_reversible_redirect(self):
+        before = self.media.copy()
+        for key, path in before.items():
+            self.make(path / "2026/1.jpg", key)
+        rows = self.survey()
+        self.assertTrue(all(rows[k]["optional"] for k in before))
+        self.run_change(*before, "downloads")
+        for key, original in before.items():
+            self.assertEqual(self.media[key], Path(self.rules[key]))
+            self.assertEqual((self.media[key] / "2026/1.jpg").read_text(), key)
+            self.assertEqual((original / "2026/1.jpg").read_text(), key)
+        self.make(self.media["music"] / "new.mp3")
+        self.undo()
+        self.assertEqual(self.media, before)
+        self.assertTrue((self.target / "Music/new.mp3").is_file())
+
+    def test_media_custom_folder_and_conflict(self):
+        self.media["pictures"] = self.home / "OneDrive/Pictures"
+        self.media["pictures"].mkdir(parents=True)
+        self.media["music"].mkdir()
+        (self.target / "Music").mkdir()
+        rows = self.survey()
+        self.assertEqual(rows["pictures"]["status"], "review")
+        self.assertEqual(rows["music"]["status"], "conflict")
+        with self.assertRaises(ValueError):
+            self.run_change("pictures")
+
+    def test_preview6_rules_still_load(self):
+        old = {k: v for k, v in self.rules.items() if k not in loc.MEDIA}
+        self.assertEqual(self.survey()["downloads"]["status"], "ready")
+        updated = rules.validate(old, engine.preferences.defaults())
+        self.assertEqual(updated["downloads"], self.rules["downloads"])
+        self.assertEqual(set(updated), set(self.rules))
+
+    def test_chat_and_workspace_batch_verified_junctions(self):
+        folders = [
+            self.docs / p
+            for p in (
+                "Tencent Files/123456/FileRecv",
+                "Tencent Files/123456/nt_qq/nt_data/File",
+                "WXWork/123456/Cache/File",
+                "xwechat_files/wxid_abc_1/msg/file",
+                "WeChat Files/wxid_test/FileStorage/File",
+                "Codex",
+            )
+        ]
+        for i, folder in enumerate(folders):
+            self.make(folder / "sample.txt", str(i))
+        self.make(Path(str(folders[0] / "sample.txt") + ":meta"), "stream")
+        db = self.make(self.docs / "Tencent Files/123456/Msg.db", "private")
+        rows = {k: r for k, r in self.survey().items() if r["mode"] == "link"}
+        self.assertEqual(len(rows), len(folders))
+        self.assertTrue(all(r["optional"] and r["status"] == "ready" for r in rows.values()))
+        result = self.run_change("downloads", *rows)
+        self.assertGreaterEqual(result["required_free"], result["bytes"] * 2)
+        self.assertEqual(rules.startup(engine.preferences.defaults())["changed"], 0)
+        for row in rows.values():
+            src, dest = Path(row["source"]), Path(row["destination"])
+            rules.mg.check_link(src, dest)
+            self.assertTrue(src.with_name(src.name + ".wsc-original").is_dir())
+            self.assertTrue(
+                (dest.with_name(dest.name + ".wsc-state") / "backup/sample.txt").is_file()
+            )
+        self.make(folders[0] / "new.txt", "new")
+        self.assertEqual(self.undo()["status"], "restored")
+        self.assertEqual((folders[0] / "new.txt").read_text(), "new")
+        self.assertEqual(Path(str(folders[0] / "sample.txt") + ":meta").read_text(), "stream")
+        for i, folder in enumerate(folders):
+            self.assertTrue(loc.plain_path(folder))
+            self.assertEqual((folder / "sample.txt").read_text(), str(i))
+        self.assertEqual(db.read_text(), "private")
+
+    def test_busy_chat_database_and_unknown_accounts(self):
+        self.make(self.docs / "Tencent Files/unknown/FileRecv/chat.txt")
+        self.make(self.docs / "Tencent Files/12345/FileRecv/msgs.db")
+        self.busy.return_value = True
+        chat = [i for i in self.survey().values() if i["mode"] == "link"]
+        self.assertEqual(len(chat), 1)
+        self.assertEqual(chat[0]["status"], "busy")
+        self.busy.return_value = False
+        with self.assertRaisesRegex(ValueError, "Protected data"):
+            self.run_change(chat[0]["key"])
+        self.assertFalse(rules.history_file().exists())
+
+    def test_chat_failure_reverts_switch_and_downloads(self):
+        f = self.make(self.docs / "WXWork/12345/Cache/File/sample")
+        key = next(k for k in self.survey() if k.startswith("wecom-"))
+        self.make(self.profile, "{}")
+        with patch.object(loc, "replace_config", side_effect=OSError()):
+            with self.assertRaisesRegex(ValueError, "Original settings restored"):
+                self.run_change("downloads", key, "chrome-Default")
+        self.assertTrue(loc.plain_path(f))
+        self.assertEqual(self.current, self.download)
+        self.assertFalse(rules.history()["stack"])
+
+    def test_chat_interrupted_between_renames(self):
+        f = self.make(self.docs / "xwechat_files/wxid_a/msg/file/sample")
+        key = next(k for k in self.survey() if k.startswith("wechat-"))
+
+        def interrupt(source, staged, saved):
+            source.rename(saved)
+            raise KeyboardInterrupt()
+
+        with patch.object(rules.mg, "swap", side_effect=interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_change(key)
+        self.assertFalse(f.exists())
+        self.assertTrue(rules.startup(engine.preferences.defaults())["interrupted"])
+        self.undo()
+        self.assertTrue(loc.plain_path(f))
+
+    def test_interrupted_before_rename_only_unlinks_verified_staging(self):
+        f = self.make(self.docs / "Tencent Files/12345/FileRecv/sample")
+        key = next(k for k in self.survey() if k.startswith("qq-"))
+        with patch.object(rules.mg, "swap", side_effect=KeyboardInterrupt()):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_change(key)
+        pending = f.parent.with_name("FileRecv.wsc-pending")
+        self.assertTrue(pending.exists())
+        self.undo()
+        self.assertFalse(pending.exists())
+        self.assertEqual(f.read_text(), "example")
+
+    def test_existing_chat_locations_are_never_write_targets(self):
+        self.make(self.docs / "xwechat_files/wxid_a/msg/file/sample")
+        outside = self.target / "other/xwechat_files"
+        outside.mkdir(parents=True)
+        self.make(self.roaming / "Tencent/xwechat/config/path.ini", str(outside))
+        qq = self.target / "moved"
+        qq.mkdir()
+        link = self.docs / "Tencent Files"
+        loc.mg._winapi.CreateJunction(str(qq), str(link))
+        try:
+            rows = self.survey()
+            known = [r for r in rows.values() if r["mode"] == "observe"]
+            self.assertEqual({r["source"] for r in known}, {str(outside), str(qq)})
+            self.assertEqual(
+                next(r for k, r in rows.items() if k.startswith("wechat-"))["status"], "custom"
+            )
+            for row in known:
+                with self.assertRaises(ValueError):
+                    self.run_change(row["key"])
+        finally:
+            loc.mg.check_link(link, qq)
+            link.rmdir()
+
+    def test_chat_tampered_backup_blocks_undo(self):
+        f = self.make(self.docs / "WXWork/12345/Cache/File/sample")
+        key = next(k for k in self.survey() if k.startswith("wecom-"))
+        dest = Path(self.survey()[key]["destination"])
+        self.run_change(key)
+        backup = dest.with_name(dest.name + ".wsc-state") / "backup/sample"
+        data, modified = backup.read_bytes(), backup.stat().st_mtime_ns
+        backup.write_bytes(b"bad")
+        with self.assertRaisesRegex(ValueError, "Backup changed"):
+            self.undo()
+        loc.mg.check_link(f.parent, dest)
+        backup.write_bytes(data)
+        os.utime(backup, ns=(modified, modified))
+        self.undo()
+
+    def test_exclusions_block_personal_sources(self):
+        f = self.make(self.docs / "WXWork/12345/Cache/File/keep/example.txt")
+        cfg = engine.preferences.defaults()
+        cfg["exclude"] = [str(f.parent)]
+        with patch.object(engine.preferences, "load", return_value=cfg):
+            self.assertFalse(any(k.startswith("wecom-") for k in self.survey()))
+        self.assertEqual(f.read_text(), "example")
+
+    def test_chat_undo_rechecks_live_data(self):
+        f = self.make(self.docs / "Tencent Files/12345/FileRecv/sample")
+        key = next(k for k in self.survey() if k.startswith("qq-"))
+        self.run_change(key)
+        args = dict(op="preview", verb="undo-rules", batch=rules.history()["stack"][-1]["batch"])
+        token = engine.handle(args)["token"]
+        self.make(f, "changed")
+        with self.assertRaisesRegex(ValueError, "Preview changed"):
+            engine.handle(args, token=token)
+        self.assertEqual(f.read_text(), "changed")
+        self.undo()
+        self.assertEqual(f.read_text(), "changed")
+
     def test_native_known_folder_binding_with_intercepted_call(self):
         calls = []
 
@@ -356,7 +554,11 @@ class StorageRules(unittest.TestCase):
             return 0
 
         with patch.object(ctypes.windll.shell32, "SHSetKnownFolderPath", side_effect=capture):
-            original_setter(self.download)
+            original_known_setter("374de290-123f-4565-9164-39c4925e467b", self.download)
+            for key, (_, uid) in loc.MEDIA.items():
+                original_known_setter(uid, self.media[key])
+        for key, (_, uid) in reversed(list(loc.MEDIA.items())):
+            self.assertEqual(calls.pop(), (uuid.UUID(uid).bytes_le, 0, None, str(self.media[key])))
         self.assertEqual(
             calls,
             [
@@ -376,6 +578,6 @@ def shutil_usage(free):
     return SimpleNamespace(free=free, total=10**12)
 
 
-original_setter = loc.set_downloads
+original_known_setter = loc.set_known_folder
 if __name__ == "__main__":
     unittest.main(verbosity=2)

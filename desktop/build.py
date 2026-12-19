@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 from setup_skill import FILES  # noqa: E402
 
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-NAME = "SpaceCleanup-Desktop-Preview6-x64"
+NAME = "SpaceCleanup-Desktop-Preview7-x64"
 RUNTIME = (
     "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
     "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
@@ -77,6 +77,8 @@ def document():
         + (HERE / "goal.js").read_text(encoding="utf-8")
         + "\n"
         + (HERE / "organize.js").read_text(encoding="utf-8")
+        + "\n"
+        + (HERE / "dashboard.js").read_text(encoding="utf-8")
         + "\n"
         + (HERE / "app.js").read_text(encoding="utf-8")
     )
@@ -151,13 +153,14 @@ def build(folder, cache):
     app = folder / "portable"
     app.mkdir()
     runtime(cache, app)
-    (app / "VERSION").write_text("0.6.0-preview.1\n", encoding="ascii")
+    (app / "VERSION").write_text("0.7.0-preview.1\n", encoding="ascii")
     for name in [n for n in FILES if n.startswith("scripts/")] + [
         "NOTICE.md",
         "SECURITY.md",
         "desktop/engine.py",
         "desktop/locations.py",
         "desktop/organize.py",
+        "desktop/personal.py",
         "desktop/README.md",
     ]:
         src = ROOT / name

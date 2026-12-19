@@ -19,11 +19,15 @@ function ruleLabels() {
     virtual: t('虚拟环境', 'Virtual'),
     temp: t('临时文件', 'Temp'),
     backup: t('备份目录', 'Backups'),
+    pictures: t('图片', 'Pictures'),
+    music: t('音乐', 'Music'),
+    videos: t('视频', 'Videos'),
   };
 }
 function ruleStatus(r) {
   return {
     busy: t('请先完全退出软件，再检查', 'Close the app and recheck'),
+    custom: t('软件另有存储设置，请在软件内核对', 'Check the storage setting in the app'),
     mixed: t('检测到自定义 Gradle 配置，保留原位', 'Custom Gradle files, skipped'),
     managed: t('由管理策略控制', 'Managed by policy'),
     matched: t('位置相符', 'Matches'),
@@ -36,33 +40,57 @@ function ruleStatus(r) {
         : t('仅修改保存位置', 'Update location'),
   }[r.status];
 }
-function openRules(d, edit = false) {
+function openRules(d, edit = false, previous = null) {
+  const make = d.saved
+    ? []
+    : ['projects', 'workspace'].filter(
+        (k) => !d.existing?.includes(k) && !d.rows.some((r) => r.group === k && r.mode === 'link'),
+      );
+  const selected = new Set(d.rows.filter((r) => r.status === 'ready' && !r.optional).map((r) => r.key));
+  if (previous) {
+    for (const row of d.rows) {
+      const old = previous.rows.find((x) => x.key === row.key);
+      if (!old || old.status !== 'ready' || row.status !== 'ready') continue;
+      if (!previous.selected.has(row.key)) selected.delete(row.key);
+      else if (row.optional && old.source === row.source && old.destination === row.destination)
+        selected.add(row.key);
+    }
+  }
   if (d.startup !== undefined) state.storageStatus = d.startup;
   storagePlan = {
     ...d,
     edit,
+    explicit: previous?.explicit || edit,
     dirs: { ...d.rules },
-    make: new Set(d.saved ? [] : ['projects', 'workspace']),
-    selected: new Set(d.rows.filter((r) => r.status === 'ready').map((r) => r.key)),
+    make: new Set(previous && (previous.edit || previous.explicit) ? previous.make : make),
+    selected,
+    expanded: new Set(previous?.expanded),
     picks: [],
     files: null,
   };
   render();
 }
-function checkRules(rules) {
+function checkRules(rules, first = false) {
   return request(
     'rules',
     rules ? { rules } : {},
-    (d) => openRules(d),
+    (d) => {
+      if (first && d.appearance) {
+        state.theme = d.appearance.theme;
+        state.lang = d.appearance.language;
+      }
+      openRules(d, false, storagePlan);
+      if (first) host.postMessage({ op: 'ready' });
+    },
     t('核对软件的存储设置', 'Checking storage settings'),
   );
 }
 function ruleEditor(p) {
   const names = ruleLabels();
-  return `<div class="rule-edit"><div class="row"><h2>${t('目录规范', 'Folders')}</h2><div class="actions">
+  return `<div class="rule-edit"><div class="row"><h2>${t('选择保存位置', 'Folders')}</h2><div class="actions">
  ${btn('rulesImport', t('导入', 'Import'), 'folder', 'small')}${btn('rulesExport', t('导出', 'Export'), 'export', 'small')}
  </div></div>
- <p>${t('勾选希望预先创建的目录。软件需要的目录会自动建立。每个工具使用独立子目录。', 'Check folders to create now. Required folders are automatic. Each tool uses its own subfolder.')}</p>
+ <p>${t('勾选需要提前创建的空文件夹。软件使用的文件夹会自动创建。', 'Select extra folders to create. App folders are created automatically.')}</p>
  <div class="rule-drives">${p.drives.map((v) => btn('rulesDrive', t('套用 ', 'Use ') + volumeName(v.drive) + ' · ' + size(v.free), 'disk', 'small', v.drive)).join('')}</div>
  <div class="rule-inputs">${Object.keys(names)
    .map(
@@ -72,84 +100,7 @@ function ruleEditor(p) {
  <div class="pathpick"><input spellcheck="false" aria-label="${names[k]}" data-rule="${k}" value="${esc(p.dirs[k])}">${btn('rulesPick', t('浏览', 'Browse'), 'folder', 'small', k)}</div></div>`,
    )
    .join('')}</div>
- <div class="actions">${btn('rulesCancel', t('取消', 'Cancel'), '', 'ghost')}${btn('rulesCheck', t('按此规范检查', 'Review these rules'), 'check', 'primary')}</div></div>`;
-}
-function storageRow(p, r) {
-  const pick = r.status === 'ready';
-  const dest = r.status !== 'matched' && r.status !== 'elsewhere' && r.destination;
-  const downloads = r.key === 'downloads' && pick;
-  const indicator = pick
-    ? `<input type="checkbox" data-rule-app="${esc(r.key)}" aria-label="${esc(r.app)}" ${p.selected.has(r.key) ? 'checked' : ''}>`
-    : icon(r.status === 'matched' ? 'check' : 'info', 16);
-  return `<div class="rule-item"><label>${indicator}<span><strong>${esc(r.app)}</strong><small>${esc(r.field)}</small></span></label>
- <div class="rule-location">${r.source ? pathText(r.source) : ''}${dest ? `<b>${t('目标　', 'To  ')}${esc(dest)}</b>` : ''}</div>
- <div class="rule-state">${r.drift ? `<b>${t('位置已变化', 'Changed')}</b>` : ''}${esc(ruleStatus(r))}
- ${downloads ? btn('rulesFiles', p.picks.length ? t('已选 ', 'Selected ') + p.picks.length : t('选已有下载', 'Pick downloads'), '', 'text') : ''}</div></div>`;
-}
-function ruleView() {
-  const p = storagePlan;
-  const head = heading(
-    t('统一新文件的保存位置，按需迁移已有数据。', 'Choose where apps save files and copy existing data.'),
-    btn('rulesRefresh', t('重新检查', 'Recheck'), 'refresh', 'ghost'),
-  );
-  if (!p) return head;
-  const last = p.last;
-  const blocked = last && last.status !== 'applied';
-  const undo = last
-    ? panel(
-        row(
-          `<div><h3>${blocked ? t('检测到未完成的操作', 'Interrupted batch') : t('最近一次应用', 'Last batch')}</h3><p>${esc(new Date(last.created * 1000).toLocaleString())} · ${num(last.count)} ${t('项', 'items')} · ${size(last.bytes)}</p></div>`,
-          btn('rulesUndo', t('撤销上批设置', 'Undo last batch'), 'recover', 'small'),
-        ),
-      )
-    : '';
-  if (!p.drives.length)
-    return (
-      head +
-      undo +
-      note(t('没有可用的非系统本地 NTFS 盘。', 'No local NTFS data drive is available.'), true)
-    );
-  if (p.edit) return head + panel(ruleEditor(p)) + undo;
-  const edit = btn('rulesEdit', t('自定义', 'Customize'), 'settings', 'small');
-  if (p.invalid)
-    return (
-      head +
-      undo +
-      panel(row(note(t('保存的目录不可用，请重新选择。', 'Saved folders unavailable.'), true), edit))
-    );
-  const ready = p.rows.filter((r) => r.status === 'ready');
-  const unavailable = p.rows.filter((r) => !['matched', 'elsewhere', 'ready'].includes(r.status));
-  const ok = p.rows.filter((r) => ['matched', 'elsewhere'].includes(r.status));
-  const group = (list) => list.map((r) => storageRow(p, r)).join('');
-  const selected = p.selected.size;
-  const targets = `<div class="rule-roots">${['projects', 'cache', 'downloads', 'models'].map((k) => `<div><small>${ruleLabels()[k]}</small><b>${esc(p.rules[k])}</b></div>`).join('')}</div>`;
-  const header = panel(
-    `<div class="row"><h2>${p.saved && JSON.stringify(p.rules) === JSON.stringify(p.saved) ? t('我的存储规范', 'My rules') : t('待应用的存储规范', 'Proposed folders')}</h2>${edit}</div>${targets}`,
-    'rule-overview',
-  );
-  const apply = btn(
-    'rulesApply',
-    selected ? t('一键应用 · ', 'Apply · ') + num(selected) : t('保存规范', 'Save rules'),
-    'check',
-    'primary',
-  );
-  const summary = `<section class="rule-summary">${row(`<div><h2>${t('软件设置', 'App settings')}</h2><p>${t('仅处理勾选项。保留原件，暂不释放原盘空间。', 'Only checked items. Originals stay on the source drive.')}</p></div>`, blocked || (!selected && !p.make.size && JSON.stringify(p.saved) === JSON.stringify(p.rules)) ? '' : apply)}
- ${ready.length ? group(ready) : `<p class="rule-empty">${t('当前没有可直接切换的软件。', 'No settings available to switch right now.')}</p>`}
- ${p.make.size ? `<p>${t('同时建立或沿用　', 'Prepare  ')}${[...p.make].map((k) => esc(p.rules[k])).join(' · ')}</p>` : ''}</section>`;
-  return (
-    head +
-    header +
-    (blocked ? undo : '') +
-    summary +
-    (unavailable.length
-      ? `<details class="rule-fold" open><summary>${t('暂不处理', 'Skipped')} · ${unavailable.length}</summary>${group(unavailable)}</details>`
-      : '') +
-    (ok.length
-      ? `<details class="rule-fold"><summary>${t('已在其他盘或符合规范', 'Already relocated or matched')} · ${ok.length}</summary>${group(ok)}</details>`
-      : '') +
-    (blocked ? '' : undo) +
-    `<p>${t('未列出的软件不会修改。预设目录只负责建文件夹。下载文件默认不复制，旧项目保持原位。', 'Unlisted apps stay unchanged. Extra folders only create directories. Downloads are opt-in. Existing projects stay in place.')}</p>`
-  );
+ <div class="actions">${btn('rulesCancel', t('取消', 'Cancel'), '', 'ghost')}${btn('rulesCheck', t('查看方案', 'Review changes'), 'check', 'primary')}</div></div>`;
 }
 function showRuleFiles(p, d) {
   p.files = d;
@@ -183,21 +134,22 @@ function runRules(p, undo) {
           if (receipt.measured_drives) state.drives = receipt.measured_drives;
           state.recovery = state.groups = state.folders = state.tree = state.dupes = null;
           storagePlan = null;
+          render();
           request('rules', {}, (fresh) => {
             openRules(fresh);
             modal(
               undo
-                ? t('已恢复上一批设置', 'Previous settings restored')
-                : t('配置已写入并回读', 'Settings saved and read back'),
+                ? t('已撤销上次优化', 'Previous settings restored')
+                : t('已更新保存位置', 'Settings saved and read back'),
               `<p>${num(receipt.count)} ${t('项设置', 'settings')} · ${size(receipt.bytes)} ${t('涉及数据', 'data')}</p>` +
                 note(
                   undo
                     ? t(
-                        '新位置上的副本及新增文件均已保留，不会自动搬回。',
+                        '新位置的文件均保留。通过原路径访问的文件夹已恢复，其他新增文件请到新位置查看。',
                         'Copies and new files remain at the new locations.',
                       )
                     : t(
-                        '原件仍在原处。请重启相关软件，试存一个文件核对实际路径。',
+                        '已保留原件。请重启相关软件，试存一个文件核对新位置。',
                         'Originals retained. Restart apps and verify a test save.',
                       ),
                 ) +
@@ -224,12 +176,13 @@ function runRules(p, undo) {
 }
 function ruleAction(op, v) {
   const p = storagePlan;
-  if (op === 'rulesRefresh') return checkRules();
+  if (op === 'rulesRefresh') return checkRules(p?.explicit && !p.invalid ? p.rules : null);
   if (!p) return;
   if (op === 'rulesEdit') {
     p.initialMake = [...p.make];
     p.edit = true;
     render();
+    $('#content').scrollTop = 0;
     return;
   }
   if (op === 'rulesCancel') {
@@ -237,6 +190,7 @@ function ruleAction(op, v) {
     p.make = new Set(p.initialMake || []);
     p.edit = false;
     render();
+    $('#content').scrollTop = 0;
     return;
   }
   if (op === 'rulesDrive') {
@@ -251,10 +205,8 @@ function ruleAction(op, v) {
     });
   if (op === 'rulesCheck')
     return request('rules', { rules: p.dirs }, (d) => {
-      openRules(d);
-      storagePlan.make = new Set(p.make);
-      for (const row of p.rows)
-        if (row.status === 'ready' && !p.selected.has(row.key)) storagePlan.selected.delete(row.key);
+      openRules(d, false, p);
+      storagePlan.explicit = true;
       render();
       $('#content').scrollTop = 0;
     });
@@ -264,7 +216,8 @@ function ruleAction(op, v) {
     );
   if (op === 'rulesImport')
     return request('rules-import', {}, (d) => {
-      openRules(d, true);
+      p.dirs = { ...d.rules };
+      render();
       toast(t('仅载入预览，尚未应用。', 'Imported for review only.'));
     });
   if (op === 'rulesFiles')
@@ -272,10 +225,20 @@ function ruleAction(op, v) {
       ? showRuleFiles(p, p.files)
       : request('rules-downloads', {}, (d) => showRuleFiles(p, d));
   if (op === 'rulesPicked') {
-    p.picks = [...document.querySelectorAll('[data-rule-file]:checked')].map((el) => el.dataset.ruleFile);
+    p.picks = [...document.querySelectorAll('[data-rule-file]:checked')].map(
+      (el) => el.dataset.ruleFile,
+    );
     if (p.picks.length) p.selected.add('downloads');
     $('#modal').close();
     render();
+    return;
+  }
+  if (op === 'rulesFold') {
+    p.expanded[p.expanded.has(v) ? 'delete' : 'add'](v);
+    render();
+    document
+      .querySelector('[data-action=rulesFold][data-value="' + v + '"]')
+      ?.focus({ preventScroll: true });
     return;
   }
   if (op === 'rulesApply' || op === 'rulesUndo') return runRules(p, op === 'rulesUndo');

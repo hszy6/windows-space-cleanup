@@ -2,7 +2,8 @@
 const $ = (s) => document.querySelector(s);
 const host = window.chrome.webview;
 const state = {
-  page: 'home',
+  page: 'rules',
+  tools: false,
   lang: 'zh',
   theme: 'light',
   options: {},
@@ -44,6 +45,8 @@ const size = (n) => {
 };
 const date = (ts) => new Date(ts * 1000).toLocaleDateString('sv-SE');
 const paths = {
+  down: 'M6 9l6 6 6-6',
+  up: 'M6 15l6-6 6 6',
   rules: 'M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M11 16v4',
   home: 'M3 4h7v8H3z M14 4h7v4h-7z M3 16h7v4H3z M14 12h7v8h-7z',
   tree: 'M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M11 3v18M11 13h10M16 13v8',
@@ -151,6 +154,33 @@ const heading = (desc, actions = '') =>
   `<header><div><h1>${titles()[state.page]}</h1><p>${esc(desc)}</p></div><div class="actions">${actions}</div></header>`;
 function rail() {
   const names = titles();
+  document.body.classList.toggle('simple', !state.tools);
+  if (!state.tools) {
+    const settings = state.page === 'settings';
+    const utility = (action, name, glyph, value = '') =>
+      '<button class="ghost" data-action="' +
+      action +
+      '" data-value="' +
+      value +
+      '" title="' +
+      name +
+      '" aria-label="' +
+      name +
+      '">' +
+      icon(glyph, 19) +
+      '</button>';
+    $('#rail').innerHTML =
+      '<div class="compact-bar"><div class="brand">' +
+      logo +
+      t('空间助手', 'Space') +
+      '</div><div class="actions">' +
+      (settings
+        ? btn('page', t('返回首页', 'Back'), 'home', 'ghost', 'rules')
+        : utility('page', names.settings, 'settings', 'settings')) +
+      utility('tray', names.tray, 'tray') +
+      '</div></div>';
+    return;
+  }
   const nav = (keys) =>
     '<nav>' +
     keys
@@ -183,7 +213,14 @@ function error(msg) {
   modal(
     t('操作未完成', 'Operation stopped'),
     note(msg, true) +
-      `<p>${t('请检查路径、可用空间和应用占用情况。如果操作中断，请保留现有副本并在恢复中心检查。', 'Check the paths, space and running apps. Preserve any copies and check Recovery if interrupted.')}</p>`,
+      (!state.tools
+        ? '<p>' +
+          t(
+            '请保留所有副本，退出相关软件后重新检查。若操作中断，可在首页撤销。',
+            'Keep all copies, close affected apps and recheck. Undo interrupted changes on the start page.',
+          ) +
+          '</p>'
+        : `<p>${t('请检查路径、可用空间和应用占用情况。如果操作中断，请保留现有副本并在恢复中心检查。', 'Check the paths, space and running apps. Preserve any copies and check Recovery if interrupted.')}</p>`),
   );
 }
 const progress = $('#progress');
@@ -602,7 +639,10 @@ function plot(points) {
   if (points.length < 2)
     return empty(
       t('等待跨日记录', 'More days needed'),
-      t('记录今天的空间后，次日再次记录即可查看趋势。', 'Record today and another day to see the trend.'),
+      t(
+        '记录今天的空间后，次日再次记录即可查看趋势。',
+        'Record today and another day to see the trend.',
+      ),
       icon('trend', 34),
     );
   const max = Math.max(...points.map((p) => p.free)),
@@ -761,12 +801,14 @@ function recovery() {
 }
 function settings() {
   const opts = state.options;
-  return (
+  const basic =
     heading(
-      t(
-        '界面偏好单独保存，扫描和隔离规则与命令行共用。',
-        'Appearance is local to the app. Scan and quarantine preferences are shared with the CLI.',
-      ),
+      state.tools
+        ? t(
+            '界面偏好单独保存，扫描和隔离规则与命令行共用。',
+            'Appearance is local to the app. Scan and quarantine preferences are shared with the CLI.',
+          )
+        : '',
     ) +
     panel(
       `<h2>${t('外观与语言', 'Appearance and language')}</h2>` +
@@ -794,6 +836,23 @@ function settings() {
         ),
       'stack',
     ) +
+    panel(
+      row(
+        '<div><h3>' +
+          t('其他工具', 'More tools') +
+          '</h3><p>' +
+          t(
+            '如需清理、查重或恢复旧文件，可在本次使用中显示。',
+            'Show cleanup, duplicates and recovery for this session.',
+          ) +
+          '</p></div>',
+        btn('tools', state.tools ? t('收起', 'Hide') : t('临时显示', 'Show tools')),
+      ),
+    );
+  const about = '<p>Windows Space Cleanup · Desktop Preview 7</p>';
+  if (!state.tools) return basic + about;
+  return (
+    basic +
     `<form id="settings" class="panel stack"><h2>${t('扫描与保护', 'Scanning and protection')}</h2><div class="cols">
     ${[
       ['warn_free', t('低空间预警（%）', 'Free space warning (%)'), 50],
@@ -814,7 +873,7 @@ function settings() {
       btn('save', t('保存设置', 'Save preferences'), 'check', 'primary'),
     )}</form>` +
     scheduleView() +
-    `<p>Windows Space Cleanup · Desktop Preview 6 · ${t('本地运行，数据操作需要单独确认。', 'Runs locally. File changes require confirmation.')}</p>`
+    about
   );
 }
 function render() {
@@ -834,7 +893,7 @@ function render() {
   };
   $('#content').innerHTML = '<div class="inner">' + views[state.page]() + '</div>';
 }
-function overview(first = false) {
+function overview(showTools = false) {
   request('overview', {}, (d) => {
     invalidateGoal();
     state.drives = d.drives;
@@ -845,9 +904,12 @@ function overview(first = false) {
     state.theme = d.appearance.theme;
     state.lang = d.appearance.language;
     state.minimum = d.options.min_mib;
+    if (showTools) {
+      state.tools = true;
+      return page('home');
+    }
     render();
-    if (first) host.postMessage({ op: 'ready' });
-    else toast(t('已刷新磁盘和设置', 'Drives and preferences updated'));
+    toast(t('已刷新磁盘和设置', 'Drives and preferences updated'));
   });
 }
 function recoverList() {
@@ -857,10 +919,11 @@ function recoverList() {
   });
 }
 function page(key) {
+  if (!state.tools && !['rules', 'settings'].includes(key)) return;
   state.page = key;
   $('#content').scrollTop = 0;
   render();
-  if (key === 'rules') checkRules();
+  if (key === 'rules' && (state.tools || !storagePlan)) checkRules();
   if (key === 'recover') recoverList();
   if (key === 'trend') schedule('status');
 }
@@ -944,7 +1007,10 @@ function preview(args) {
         );
       if (d.action === 'unstage')
         info += note(
-          t('恢复不会覆盖同名文件，会保留暂存副本。', 'Restore keeps staged copies and skips conflicts.'),
+          t(
+            '恢复不会覆盖同名文件，会保留暂存副本。',
+            'Restore keeps staged copies and skips conflicts.',
+          ),
         );
       if (d.files?.length)
         info += `<details ${['stage', 'unstage'].includes(d.action) ? 'open' : ''}><summary>${t('文件清单', 'Files')} · ${d.files.length} / ${num(d.count)}</summary>${d.files.map((f) => pathText(f.path + ' · ' + size(f.bytes))).join('')}</details>`;
@@ -1042,6 +1108,12 @@ function action(op, v) {
     return;
   }
   if (current) return;
+  if (op === 'tools') {
+    if (!state.tools) return overview(true);
+    state.tools = false;
+    storagePlan = null;
+    return page('rules');
+  }
   if (op.startsWith('rules')) return ruleAction(op, v);
   if (op.startsWith('goal')) return goalAction(op, v);
   if (op === 'page') {
@@ -1072,7 +1144,9 @@ function action(op, v) {
         state.groups = null;
         render();
         toast(
-          op === 'record' ? t('今日统计已保存', 'Today’s sample saved') : t('扫描完成', 'Scan completed'),
+          op === 'record'
+            ? t('今日统计已保存', 'Today’s sample saved')
+            : t('扫描完成', 'Scan completed'),
         );
       },
       t('正在扫描常用目录', 'Scanning app folders'),
@@ -1147,7 +1221,8 @@ function action(op, v) {
     );
   if (op === 'batch') {
     const [verb, batch] = v.split(':');
-    if (verb === 'verify') return request('verify', { batch }, (d) => modal(labels().verify, compare(d)));
+    if (verb === 'verify')
+      return request('verify', { batch }, (d) => modal(labels().verify, compare(d)));
     return preview({ verb, batch });
   }
   if (op === 'schedule') return schedule(v);
@@ -1193,4 +1268,4 @@ $('#modal').addEventListener('close', () => {
   if (!current && state.page === 'recover' && !state.recovery) recoverList();
 });
 render();
-overview(true);
+checkRules(null, true);
